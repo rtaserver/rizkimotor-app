@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import { formatRupiahPlain } from "./format";
+import { escapeHtml, printHiddenFrame } from "./html";
 import type { PaymentMethod } from "./sales";
 
 export type ReportTotals = {
@@ -234,14 +236,7 @@ export function buildSalesCsv(
  return csvRows(rows);
 }
 
-const escapeHtml = (value: string) =>
- value
- .replace(/&/g, "&amp;")
- .replace(/</g, "&lt;")
- .replace(/>/g, "&gt;")
- .replace(/"/g, "&quot;");
-
-const rupiah = (value: number) => `Rp ${value.toLocaleString("id-ID")}`;
+const rupiah = formatRupiahPlain;
 
 const printTimestamp = (value: string) => {
  const date = new Date(value.replace(" ", "T"));
@@ -358,25 +353,5 @@ tr { break-inside: avoid; }
 ${report.truncated ? '<p class="note">Daftar transaksi dibatasi 1.000 baris terbaru. Gunakan ekspor CSV untuk data lengkap sesuai batas tersebut.</p>' : ""}
 </body></html>`;
 
- const frame = document.createElement("iframe");
- frame.style.position = "fixed";
- frame.style.right = "0";
- frame.style.bottom = "0";
- frame.style.width = "0";
- frame.style.height = "0";
- frame.style.border = "0";
- document.body.appendChild(frame);
- const doc = frame.contentDocument;
- if (!doc) {
- frame.remove();
- return;
- }
- doc.open();
- doc.write(html);
- doc.close();
- window.setTimeout(() => {
- frame.contentWindow?.focus();
- frame.contentWindow?.print();
- window.setTimeout(() => frame.remove(), 800);
- }, 250);
+ printHiddenFrame(html);
 }

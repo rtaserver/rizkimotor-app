@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { formatRupiah } from "./products";
+import { formatRupiah } from "./format";
+import { escapeHtml, printHiddenFrame } from "./html";
 
 export type PurchaseStatus = "DRAFT" | "ORDERED" | "RECEIVED";
 
@@ -77,13 +78,6 @@ export const purchaseApi = {
   receive: (id: number) => invoke<PurchaseOrder>("receive_purchase_order", { id }),
   remove: (id: number) => invoke<void>("delete_purchase_order", { id }),
 };
-
-const escapeHtml = (value: string) =>
-  value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 
 const formatDateOnly = (value: string) => {
   const date = new Date(`${value}T00:00:00`);
@@ -233,25 +227,5 @@ export function printPurchaseOrder(order: PurchaseOrder, store: StoreInfo) {
     </div>
   </body></html>`;
 
-  const frame = document.createElement("iframe");
-  frame.style.position = "fixed";
-  frame.style.right = "0";
-  frame.style.bottom = "0";
-  frame.style.width = "0";
-  frame.style.height = "0";
-  frame.style.border = "0";
-  document.body.appendChild(frame);
-  const doc = frame.contentDocument;
-  if (!doc) {
-    frame.remove();
-    return;
-  }
-  doc.open();
-  doc.write(html);
-  doc.close();
-  window.setTimeout(() => {
-    frame.contentWindow?.focus();
-    frame.contentWindow?.print();
-    window.setTimeout(() => frame.remove(), 800);
-  }, 250);
+  printHiddenFrame(html);
 }

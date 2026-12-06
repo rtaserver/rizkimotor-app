@@ -105,6 +105,14 @@ impl AppState {
         let dir = app.path().app_data_dir()?;
         std::fs::create_dir_all(&dir)?;
         let mut conn = Connection::open(dir.join("rizkimotor.db"))?;
+        // WAL + synchronous=NORMAL: pada Android (flash storage) ini mengurangi
+        // jumlah penulisan fsync secara drastis sehingga transaksi penjualan lebih
+        // cepat DAN tetap tahan terhadap proses yang dihentikan mendadak.
+        // busy_timeout mencegah error "database is locked" saat thread sinkron
+        // dan command UI mengakses DB bersamaan.
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         init_schema(&conn)?;
         crate::products::init_schema(&conn)?;
         crate::settings::init_schema(&conn)?;

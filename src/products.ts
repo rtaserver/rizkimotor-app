@@ -70,15 +70,13 @@ export const productsApi = {
     invoke<StockMovement[]>("list_stock_movements", { productId }),
 };
 
-const rupiah = new Intl.NumberFormat("id-ID", {
-  style: "currency",
-  currency: "IDR",
-  maximumFractionDigits: 0,
-});
+// Format angka dipusatkan di ./format.ts (re-export untuk kenyamanan).
+export { formatNumber, formatRupiah } from "./format";
 
-export const formatRupiah = (value: number) => rupiah.format(value);
-
-export const formatNumber = (value: number) => new Intl.NumberFormat("id-ID").format(value);
+/// Cocok untuk filter pencarian client-side: bandingkan query sudah lower-case
+/// dengan beberapa field sekaligus, aman terhadap nilai null.
+export const matchesQuery = (query: string, ...fields: Array<string | null | undefined>) =>
+  fields.some((field) => (field ?? "").toLowerCase().includes(query));
 
 /// Label kategori lengkap, mis. "Sparepart › Rem".
 export const categoryLabel = (name: string, parentName: string | null) =>

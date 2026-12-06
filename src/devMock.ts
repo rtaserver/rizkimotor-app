@@ -1,5 +1,9 @@
 // Mock hanya aktif pada `npm run dev` di browser biasa (bukan Tauri),
 // supaya tampilan bisa diperiksa tanpa database asli.
+import { safeGetItem, safeRemoveItem, safeSetItem } from "./storage";
+
+const DEV_SESSION_KEY = "rizkimotor.dev-session";
+
 const products: any[] = [
   { id: 1, code: "SPR-001", name: "Kampas Rem Depan Beat", secondName: "Kampas depan Beat/Scoopy", categoryId: 2, categoryName: "Rem", parentCategoryName: "Sparepart", description: "Kampas rem original, cocok untuk Beat/Scoopy.", image: "", costPrice: 18000, sellPrice: 25000, resellerPrice: 22000, stock: 24, minStock: 5, active: true },
   { id: 2, code: "SPR-002", name: "Filter Udara Vario 125", secondName: "Saringan udara Vario", categoryId: 3, categoryName: "Filter", parentCategoryName: "Sparepart", description: "", image: "", costPrice: 27000, sellPrice: 38000, resellerPrice: 34000, stock: 3, minStock: 6, active: true },
@@ -162,15 +166,15 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
   const a = args ?? {};
   switch (cmd) {
     case "auth_status": {
-      const saved = Number(localStorage.getItem("rizkimotor.dev-session") ?? 0);
+      const saved = Number(safeGetItem(DEV_SESSION_KEY) ?? 0);
       return { needsSetup: false, requiresSync: false, user: users.find((user) => user.id === saved) ?? users[0] };
     }
     case "login":
-      if (a.remember) localStorage.setItem("rizkimotor.dev-session", String(users[0].id));
-      else localStorage.removeItem("rizkimotor.dev-session");
+      if (a.remember) safeSetItem(DEV_SESSION_KEY, String(users[0].id));
+      else safeRemoveItem(DEV_SESSION_KEY);
       return users[0];
     case "logout":
-      localStorage.removeItem("rizkimotor.dev-session");
+      safeRemoveItem(DEV_SESSION_KEY);
       return null;
     case "update_my_avatar": {
       const me = users[0];

@@ -1,4 +1,6 @@
 import { code128Modules } from "./barcode";
+import { escapeHtml, printHiddenFrame } from "./html";
+import { formatRupiahPlain } from "./format";
 import { priceCodeOrDash } from "./priceCode";
 
 export type BarcodeLabel = {
@@ -10,13 +12,6 @@ export type BarcodeLabel = {
   showPrice?: boolean;
   showPriceCode?: boolean;
 };
-
-const escapeHtml = (value: string) =>
-  value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 
 const barcodeMarkup = (value: string, height = 46) => {
   const { bars, modules } = code128Modules(value);
@@ -36,7 +31,7 @@ export function printBarcodeLabels(labels: BarcodeLabel[]) {
       const resellerCode = priceCodeOrDash(label.resellerPrice);
       const priceLine =
         showPrice && label.price != null
-          ? `<div class="price">Rp ${label.price.toLocaleString("id-ID")}</div>`
+          ? `<div class="price">${formatRupiahPlain(label.price)}</div>`
           : "";
       const codeLine = showCode
         ? `<div class="codes">
@@ -73,25 +68,5 @@ export function printBarcodeLabels(labels: BarcodeLabel[]) {
     .codes b { font-size: 7.2pt; letter-spacing: 0.4pt; }
   </style></head><body><div class="sheet">${cards}</div></body></html>`;
 
-  const frame = document.createElement("iframe");
-  frame.style.position = "fixed";
-  frame.style.right = "0";
-  frame.style.bottom = "0";
-  frame.style.width = "0";
-  frame.style.height = "0";
-  frame.style.border = "0";
-  document.body.appendChild(frame);
-  const doc = frame.contentDocument;
-  if (!doc) {
-    frame.remove();
-    return;
-  }
-  doc.open();
-  doc.write(html);
-  doc.close();
-  window.setTimeout(() => {
-    frame.contentWindow?.focus();
-    frame.contentWindow?.print();
-    window.setTimeout(() => frame.remove(), 800);
-  }, 250);
+  printHiddenFrame(html);
 }

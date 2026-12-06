@@ -1,14 +1,8 @@
 import { DEBT_STATUS_LABEL, type Debt } from "./debts";
-import { formatRupiah } from "./products";
+import { formatRupiah } from "./format";
+import { escapeHtml, printHiddenFrame } from "./html";
 import type { Settings } from "./settings";
 import { formatDate, formatDateTime } from "./ui";
-
-const escapeHtml = (value: string) =>
-  value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 
 export function printDebtReceipt(debt: Debt, settings: Settings | null) {
   const storeName = settings?.storeName?.trim() || "RIZKI MOTOR";
@@ -71,25 +65,5 @@ export function printDebtReceipt(debt: Debt, settings: Settings | null) {
   </div>
   </body></html>`;
 
-  const frame = document.createElement("iframe");
-  frame.style.position = "fixed";
-  frame.style.right = "0";
-  frame.style.bottom = "0";
-  frame.style.width = "0";
-  frame.style.height = "0";
-  frame.style.border = "0";
-  document.body.appendChild(frame);
-  const doc = frame.contentDocument;
-  if (!doc) {
-    frame.remove();
-    throw new Error("Dialog cetak tidak dapat dibuka.");
-  }
-  doc.open();
-  doc.write(html);
-  doc.close();
-  window.setTimeout(() => {
-    frame.contentWindow?.focus();
-    frame.contentWindow?.print();
-    window.setTimeout(() => frame.remove(), 800);
-  }, 250);
+  printHiddenFrame(html);
 }

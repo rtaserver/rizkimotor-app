@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Aturan cadangan/pemindahan data (Android 12+).
+  Basis data penjualan bersifat finansial dan tidak boleh bocor lewat
+  Auto Backup maupun Device Transfer, jadi keduanya dinonaktifkan.
+  Cadangan manual tetap tersedia lewat ekspor laporan di aplikasi.
+-->
+<data-extraction-rules>
+  <cloud-backup>
+    <exclude domain="root" />
+    <exclude domain="database" />
+    <exclude domain="sharedpref" />
+    <exclude domain="external" />
+  </cloud-backup>
+  <device-transfer>
+    <exclude domain="root" />
+    <exclude domain="database" />
+    <exclude domain="sharedpref" />
+    <exclude domain="external" />
+  </device-transfer>
+</data-extraction-rules>

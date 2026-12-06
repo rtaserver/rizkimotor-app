@@ -17,7 +17,7 @@ import {
   IconPlus,
   IconClock,
 } from "../icons";
-import { formatRupiah, stockLevel } from "../products";
+import { formatRupiah, matchesQuery, stockLevel } from "../products";
 import {
   PAYMENT_LABEL,
   salesApi,
@@ -28,6 +28,7 @@ import {
   type SaleDraftItem,
 } from "../sales";
 import { ConfirmDialog, ErrorState, Modal, digitsOnly, formatDateTime, useToast } from "../ui";
+import { useEscapeClose } from "../hooks";
 import { humanError } from "../errors";
 import { ReceiptView } from "../Receipt";
 import { settingsApi, type Settings } from "../settings";
@@ -137,12 +138,13 @@ export default function KasirPage() {
     return products.filter((product) => {
       if (category !== "all" && product.categoryId !== category) return false;
       if (!query) return true;
-      return (
-        product.name.toLowerCase().includes(query) ||
-        (product.secondName ?? "").toLowerCase().includes(query) ||
-        product.code.toLowerCase().includes(query) ||
-        (product.categoryName ?? "").toLowerCase().includes(query) ||
-        (product.parentCategoryName ?? "").toLowerCase().includes(query)
+      return matchesQuery(
+        query,
+        product.name,
+        product.secondName,
+        product.code,
+        product.categoryName,
+        product.parentCategoryName,
       );
     });
   }, [products, search, category]);
@@ -154,14 +156,7 @@ export default function KasirPage() {
     (entry) => entry.productId === null && entry.price <= 0,
   ).length;
 
-  useEffect(() => {
-    if (!mobileCartOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMobileCartOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [mobileCartOpen]);
+  useEscapeClose(mobileCartOpen, () => setMobileCartOpen(false));
 
   const addProduct = (product: CashierProduct, reseller: boolean) => {
     if (product.stock <= 0) {

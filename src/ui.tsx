@@ -3,12 +3,12 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import { IconAlert, IconMoon, IconRefresh, IconSun, IconX } from "./icons";
+import { useTheme } from "./theme";
 
 export const formatDateTime = (value: string) => {
   const date = new Date(value.replace(" ", "T"));
@@ -299,26 +299,7 @@ export function Spinner({ label = "Memuat..." }: { label?: string }) {
   );
 }
 
-const THEME_KEY = "rizkimotor.theme";
-
-export function useTheme() {
-  const [theme, setTheme] = useState<"light" | "dark">(() => {
-    const saved = localStorage.getItem(THEME_KEY);
-    if (saved === "light" || saved === "dark") return saved;
-    return "dark";
-  });
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem(THEME_KEY, theme);
-  }, [theme]);
-
-  const toggle = useCallback(() => {
-    setTheme((current) => (current === "dark" ? "light" : "dark"));
-  }, []);
-
-  return useMemo(() => ({ theme, toggle }), [theme, toggle]);
-}
+export { useTheme } from "./theme";
 
 export function ThemeToggle() {
   const { theme, toggle } = useTheme();
