@@ -87,10 +87,13 @@ const footer = [
       .map(code)
       .join(", ") +
     " |",
+  "| Android 7.0+ (arm64) | " +
+    code("RizkiMotor_" + version + "_android-arm64.apk") +
+    " |",
   "",
   "## Catatan pemasangan",
   "",
-  "Build ini **belum ditandatangani** (unsigned) dan tidak melewati notarization. Sistem operasi akan menampilkan peringatan saat pertama kali dijalankan.",
+  "Build desktop **belum ditandatangani** (unsigned) dan tidak melewati notarization. Sistem operasi akan menampilkan peringatan saat pertama kali dijalankan. APK Android ditandatangani dengan kunci rilis proyek.",
   "",
   "### Windows",
   "",
@@ -129,6 +132,16 @@ const footer = [
   code("sudo dnf install ./RizkiMotor_" + version + "_amd64.rpm"),
   "",
   "Linux memerlukan WebKitGTK 4.1 (Ubuntu 22.04 atau lebih baru).",
+  "",
+  "### Android",
+  "",
+  "1. Unduh " + code("RizkiMotor_" + version + "_android-arm64.apk") + " dari halaman rilis ini di perangkat Android.",
+  "2. Jika sistem meminta, izinkan pemasangan dari sumber tersebut, lalu lanjutkan pemasangan.",
+  "3. Jika Rizki Motor sudah terpasang, APK baru memperbarui instalasi lama dan data tetap tersimpan selama APK ditandatangani dengan kunci yang sama.",
+  "4. Printer Bluetooth harus sudah dipasangkan dari pengaturan Bluetooth Android. Izinkan akses Bluetooth saat diminta.",
+  "5. Hanya perangkat 64-bit (arm64) dengan Android 7.0 atau lebih baru yang didukung.",
+  "6. Laporan CSV disimpan di data aplikasi dan belum bisa dibuka dari file manager. Cetak PDF memakai dialog cetak sistem dan belum diuji di Android.",
+  "7. APK ini belum diuji di perangkat Android fisik.",
   "",
   "## Verifikasi unduhan",
   "",

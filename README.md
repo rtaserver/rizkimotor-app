@@ -1,6 +1,6 @@
 # Rizki Motor POS
 
-Aplikasi point of sale (POS) desktop untuk toko sparepart motor, dibangun dengan Tauri 2, React 19, TypeScript, dan SQLite. Tampilan berbahasa Indonesia dengan mode terang dan gelap, tersedia untuk **Windows**, **macOS**, dan **Linux**.
+Aplikasi point of sale (POS) untuk toko sparepart motor, dibangun dengan Tauri 2, React 19, TypeScript, dan SQLite. Tampilan berbahasa Indonesia dengan mode terang dan gelap, tersedia untuk **Windows**, **macOS**, **Linux**, dan **Android**.
 
 [![CI](https://github.com/rtaserver/rizkimotor-app/actions/workflows/ci.yml/badge.svg)](https://github.com/rtaserver/rizkimotor-app/actions/workflows/ci.yml)
 [![Release](https://github.com/rtaserver/rizkimotor-app/actions/workflows/release.yml/badge.svg)](https://github.com/rtaserver/rizkimotor-app/actions/workflows/release.yml)
@@ -27,7 +27,7 @@ Build desktop **belum ditandatangani** (unsigned). Tidak ada sertifikat code sig
 - Cetak barcode Code128 dan label barcode; opsi cetak harga normal (Rp) dan/atau kode harga normal/reseller (A=0 sampai J=9; deretan nol disingkat, mis. 100000 menjadi BA5).
 - Transaksi: filter tanggal/pencarian, detail struk, cetak ulang.
 - Laporan penjualan (Owner & Admin): periode mingguan, bulanan, tahunan, atau rentang tanggal kustom; ringkasan omzet, item terjual, rata-rata transaksi, diskon, metode pembayaran, produk terlaris, grafik tren, dan daftar transaksi.
-  - **Ekspor CSV** seluruh transaksi periode terpilih ke folder `Documents/Rizki Motor/Laporan` (UTF-8, pemisah `;` agar langsung terbaca di Excel Indonesia).
+  - **Ekspor CSV** seluruh transaksi periode terpilih ke folder `Documents/Rizki Motor/Laporan` (UTF-8, pemisah `;` agar langsung terbaca di Excel Indonesia). Di Android, berkas disimpan di folder `Laporan` dalam data aplikasi dan belum bisa dibuka dari file manager.
   - **Cetak laporan** dalam format A4 atau simpan sebagai PDF.
 - Reset riwayat penjualan (khusus Owner, menu Pengaturan): wajib mengetik `RESET` dan ditolak selama masih ada utang belum lunas. Reset hanya menghapus transaksi, rincian item, dan catatan utang; stok, produk, pelanggan, pengguna, dan pengaturan tetap utuh.
 - Pelanggan dan utang piutang: pembayaran sebagian, status lunas, total outstanding.
@@ -88,6 +88,23 @@ Hasil build ada di `src-tauri/target/release/bundle/` (atau `src-tauri/target/<t
 - macOS: `.dmg`
 - Linux: `.AppImage`, `.deb`, dan `.rpm`
 
+### Build Android
+
+Prasyarat tambahan:
+
+- Android SDK dengan platform `android-37.0`, build-tools `36.0.0`, dan NDK `28.2.13676358` (dapat dipasang lewat SDK Manager Android Studio).
+- JDK 17, dengan `ANDROID_HOME`, `NDK_HOME`, dan `JAVA_HOME` sudah diatur.
+- Target Rust Android: `rustup target add aarch64-linux-android`.
+
+Folder `src-tauri/gen/android` sudah ada di repositori.
+
+```bash
+npm run tauri -- android dev                         # jalankan di emulator atau perangkat yang terhubung
+npm run tauri -- android build --debug --apk --target aarch64
+```
+
+Di Windows, jika kompilasi kode C pada dependensi native gagal untuk target Android, set variabel berikut ke toolchain di `toolchains/llvm/prebuilt/windows-x86_64/bin` pada folder NDK: `CC_aarch64_linux_android` ke `clang.exe`, `AR_aarch64_linux_android` ke `llvm-ar.exe`, dan `CFLAGS_aarch64_linux_android` ke `--target=aarch64-linux-android24`.
+
 ## Database
 
 Instalasi baru memilih database sebelum membuat akun Owner: **SQLite lokal** (default, offline penuh) atau **Supabase online** (sinkron antar perangkat). Instalasi lama otomatis memakai SQLite lokal; koneksi online dapat diaktifkan dari **Pengaturan > Database**. Pada mode online, perubahan lokal langsung dikirim, perangkat lain diberi tahu lewat Supabase Realtime Broadcast, dan polling 4 detik tetap menjadi fallback bila websocket terputus.
@@ -121,6 +138,8 @@ Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) akan o
 - membuat checksum `SHA256SUMS.txt` (termasuk `latest.json`),
 - mempublikasikan GitHub Release beserta semua berkas.
 
+APK Android dibangun oleh workflow terpisah dan tidak termasuk dalam `SHA256SUMS.txt`; lihat [APK Android](#apk-android).
+
 Tidak perlu membuat atau push tag secara manual. Jika versi sama dan rilisnya sudah lengkap, workflow hanya memvalidasi lalu berhenti tanpa build ulang. Push tag `v<versi>` secara manual tetap didukung, tetapi nilainya harus sama dengan versi aplikasi.
 
 Untuk menerbitkan ulang atau memperbaiki rilis versi saat ini, jalankan workflow **Release** secara manual (`workflow_dispatch`) dari **Actions > Release > Run workflow**. Mode manual selalu menimpa rilis dan aset dengan tag yang sama (termasuk `latest.json` dan signature), sehingga cocok untuk memulihkan rilis yang asetnya hilang. Pada mode manual, semua build tetap dijalankan.
@@ -130,6 +149,20 @@ Catatan rilis juga dapat dibuat secara lokal:
 ```bash
 node scripts/release-notes.mjs v0.1.0
 ```
+
+### Memasang APK Android
+
+1. Unduh `RizkiMotor_<versi>_android-arm64.apk` dari [halaman rilis terbaru](https://github.com/rtaserver/rizkimotor-app/releases/latest) di perangkat Android.
+2. Buka berkas APK dari notifikasi unduhan atau aplikasi file manager. Jika sistem meminta, izinkan pemasangan dari sumber tersebut.
+3. Lanjutkan pemasangan. Jika Rizki Motor sudah terpasang, APK baru memperbarui instalasi lama dan data tetap tersimpan selama APK ditandatangani dengan kunci yang sama.
+
+Catatan:
+
+- Hanya perangkat 64-bit (arm64) dengan Android 7.0 atau lebih baru yang didukung.
+- Printer Bluetooth harus sudah dipasangkan dari pengaturan Bluetooth Android. Di pengaturan aplikasi, pilih mode **Printer Bluetooth**, lalu pilih printer dari daftar. Daftar hanya menampilkan perangkat yang sudah dipasangkan. Izinkan akses Bluetooth saat diminta.
+- Pembaruan otomatis dari dalam aplikasi tidak tersedia di Android. Unduh dan pasang APK terbaru secara manual.
+- Laporan CSV disimpan di data aplikasi dan belum bisa dibuka dari file manager. Cetak laporan dan simpan sebagai PDF memakai dialog cetak sistem.
+- APK ini belum diuji di perangkat Android fisik.
 
 ### APK Android
 
@@ -142,6 +175,18 @@ Workflow membutuhkan secret berikut:
 - `ANDROID_KEY_ALIAS` - alias kunci di dalam keystore.
 - `ANDROID_KEY_PASSWORD` - password kunci tersebut.
 
+Membuat keystore rilis (cukup sekali):
+
+```bash
+keytool -genkeypair -v -keystore rizkimotor-release.jks -alias rizkimotor -keyalg RSA -keysize 2048 -validity 10000
+```
+
+Isi `ANDROID_KEYSTORE_BASE64` dengan keystore dalam base64 satu baris:
+
+- Linux: `base64 -w 0 rizkimotor-release.jks`
+- macOS: `base64 -i rizkimotor-release.jks | tr -d '\n'`
+- PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("rizkimotor-release.jks"))`
+
 Simpan cadangan keystore beserta password-nya di tempat aman. Tanpa keystore yang sama, pengguna tidak bisa memasang APK baru di atas instalasi lama. Di Android, pembaruan dilakukan manual dengan memasang APK terbaru; pembaruan otomatis dari dalam aplikasi hanya untuk desktop.
 
 Build APK lokal (membutuhkan Android SDK, NDK, dan JDK):
@@ -150,7 +195,14 @@ Build APK lokal (membutuhkan Android SDK, NDK, dan JDK):
 npm run tauri -- android build --apk --target aarch64
 ```
 
-Keystore lokal dibaca dari `src-tauri/gen/android/app/keystore.properties` jika berkas tersebut ada; jika tidak, APK dibangun tanpa tanda tangan.
+Keystore lokal dibaca dari `src-tauri/gen/android/app/keystore.properties` jika berkas tersebut ada; jika tidak, APK dibangun tanpa tanda tangan. Gunakan path absolut ke keystore dan jangan commit berkas ini (sudah diabaikan oleh `.gitignore`):
+
+```properties
+storeFile=C:/path/ke/rizkimotor-release.jks
+storePassword=...
+keyAlias=rizkimotor
+keyPassword=...
+```
 
 ### Pembaruan aplikasi
 
@@ -228,8 +280,9 @@ src/                    Antarmuka React
   reports.ts            Periode laporan, CSV, dan cetak A4
   devMock.ts            Data tiruan saat `npm run dev` di browser
 src-tauri/
-  src/*.rs              Perintah Tauri (auth, products, sales, purchases, debts, reports, printer, settings)
+  src/*.rs              Perintah Tauri (auth, products, sales, purchases, debts, reports, printer, bluetooth, settings)
   migrations            Dibangun di masing-masing modul via `init_schema`
+  gen/android           Proyek Android (Tauri mobile) dan plugin Kotlin printer Bluetooth
 scripts/
   release-notes.mjs     Membuat catatan rilis dari CHANGELOG.md
 .github/
@@ -246,10 +299,11 @@ Database SQLite tersimpan di folder data aplikasi sesuai platform dan tidak terh
 - **Windows**: `%APPDATA%\com.rizkimotor.app\rizkimotor.db`
 - **macOS**: `~/Library/Application Support/com.rizkimotor.app/rizkimotor.db`
 - **Linux**: `~/.local/share/com.rizkimotor.app/rizkimotor.db`
+- Android: folder data privat aplikasi, tidak terlihat dari file manager. Data ikut terhapus saat aplikasi di-uninstall atau data aplikasinya dibersihkan.
 
 Cadangkan berkas tersebut secara berkala, terutama sebelum melakukan reset riwayat penjualan.
 
-Laporan CSV disimpan di `Documents/Rizki Motor/Laporan` pada folder pengguna, dengan cadangan di folder data aplikasi (`Laporan`) bila folder Dokumen tidak dapat ditulis.
+Laporan CSV disimpan di `Documents/Rizki Motor/Laporan` pada folder pengguna, dengan cadangan di folder data aplikasi (`Laporan`) bila folder Dokumen tidak dapat ditulis. Di Android, laporan CSV selalu disimpan di folder `Laporan` dalam data aplikasi.
 
 ## Teknologi
 
