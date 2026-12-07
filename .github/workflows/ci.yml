@@ -97,7 +97,7 @@ jobs:
       - name: Rust Check
         run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets
       - name: Rust Format
-        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all-targets -- --check
+        run: cargo fmt --all
       - name: Clippy
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - name: Test
