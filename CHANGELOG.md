@@ -5,6 +5,25 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-07
+
+### Ditambahkan
+
+- **Pencarian di Daftar Belanja**: kolom cari untuk memeriksa apakah barang sudah ada sebelum menambahkannya. Produk yang sudah masuk daftar ditandai, dan klik berikutnya hanya menambah jumlah, jadi satu barang tidak tercatat dua kali. Aturan draft dipisah ke `src/purchaseDraft.ts` dan diuji.
+- **Tes otomatis**: 56 tes Vitest untuk keranjang kasir (`cart.ts`), periode laporan (`reportPeriod.ts`), dan draft belanja (`purchaseDraft.ts`) lewat `npm test`, ditambah tes Rust untuk kebijakan peran dan sinkronisasi.
+- **Pemeriksaan dokumentasi** `npm run docs:check` dan job CI **Dokumentasi** yang memeriksa tautan, anchor, dan tabel izin.
+
+### Diubah
+
+- **Hak akses modul satu sumber**: `src-tauri/src/auth.rs` menghitung daftar modul per pengguna (`modules_for`) dan menu di `src/auth.ts` mengikuti `AuthUser.modules`, sehingga menu dan penjaga perintah tidak bisa berbeda.
+- **Aritmetika stok** dipusatkan di `src-tauri/src/stock.rs`; modul produk, penjualan, pembelian, dan sinkronisasi memakai jalur yang sama.
+- **Halaman Daftar Belanja**: panel editor selalu berada di bawah daftar barang dan selebar kartu, dengan form supplier yang lega serta tombol aksi halaman rata kanan saat barisnya terlipat.
+- **README dipecah** ke folder `docs/` (quick start, panduan, referensi, dan materi belajar) agar halaman depan ringkas.
+
+### Diperbaiki
+
+- Sinkronisasi hanya mengirim snapshot awal sekali (`sync::bootstrap`), tidak berulang setiap aplikasi dibuka.
+- Antarmuka: deretan kategori kasir bisa digeser dengan penanda yang terlihat; notifikasi tidak lagi menutupi bar keranjang di ponsel; stok terbaca "24 / min 5"; produk tanpa foto tidak lagi menampilkan kotak kosong; aksi baris dan riwayat punya nama aksesibel; filter **Transaksi** dan metrik **Dashboard** tersusun rapi di layar sempit.
 ## [0.7.0] - 2026-12-06
 
 ### Ditambahkan
