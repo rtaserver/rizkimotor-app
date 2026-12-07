@@ -1,6 +1,6 @@
-use crate::auth::{require_role, AppState, MANAGERS};
+use crate::auth::{AppState, MANAGERS, require_role};
 use crate::printer::{self, Receipt, ReceiptDebt, ReceiptItem};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
@@ -80,7 +80,8 @@ fn row_to_debt(row: &rusqlite::Row) -> rusqlite::Result<Debt> {
     })
 }
 
-const DEBT_SELECT: &str = "SELECT d.id, d.transaction_id, s.invoice, d.customer_id, c.name, c.phone,
+const DEBT_SELECT: &str =
+    "SELECT d.id, d.transaction_id, s.invoice, d.customer_id, c.name, c.phone,
     d.amount, d.paid, d.status, d.due_date, d.created_at, s.total, s.paid
     FROM debts d
     JOIN customers c ON c.id = d.customer_id
@@ -137,7 +138,11 @@ fn pay_debt_row(conn: &Connection, id: i64, amount: i64) -> Result<Debt, String>
         return Err(format!("Nominal melebihi sisa utang ({remaining})."));
     }
     let new_paid = debt.paid + amount;
-    let status = if new_paid >= debt.amount { "PAID" } else { "PARTIAL" };
+    let status = if new_paid >= debt.amount {
+        "PAID"
+    } else {
+        "PARTIAL"
+    };
     conn.execute(
         "UPDATE debts SET paid = ?1, status = ?2, updated_at = datetime('now', 'localtime')
          WHERE id = ?3",
@@ -228,7 +233,11 @@ pub fn pay_debt(state: State<AppState>, id: i64, amount: i64) -> Result<Debt, St
 }
 
 #[tauri::command]
-pub async fn print_debt_receipt(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), String> {
+pub async fn print_debt_receipt(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+) -> Result<(), String> {
     require_role(&state, MANAGERS)?;
     // Database dikunci hanya saat membaca data, agar tidak tertahan selama mencetak.
     let (profile, bytes) = {

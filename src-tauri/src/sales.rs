@@ -1,4 +1,4 @@
-use crate::auth::{AppState, AuthUser, Role, ALL, MANAGERS, require_role};
+use crate::auth::{ALL, AppState, AuthUser, MANAGERS, Role, require_role};
 use crate::printer::{self, Receipt, ReceiptItem};
 use crate::settings;
 use crate::stock;
@@ -1033,7 +1033,11 @@ pub fn delete_sale_draft(state: State<AppState>, id: i64) -> Result<(), String> 
 }
 
 #[tauri::command]
-pub async fn print_receipt(app: AppHandle, state: State<'_, AppState>, sale_id: i64) -> Result<(), String> {
+pub async fn print_receipt(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    sale_id: i64,
+) -> Result<(), String> {
     require_role(&state, ALL)?;
     // Database dikunci hanya saat membaca data, agar tidak tertahan selama mencetak.
     let (profile, bytes) = {

@@ -26,7 +26,9 @@ pub enum StockError {
     NoChange,
     NotFound,
     /// Stok tidak cukup untuk perubahan negatif ini.
-    Insufficient { available: i64 },
+    Insufficient {
+        available: i64,
+    },
     Database(String),
 }
 
@@ -194,8 +196,19 @@ mod tests {
         let conn = test_db();
         let id = make_product(&conn, "P-1", 5);
         let out = apply(&conn, id, 4, "Restok", "Admin").unwrap();
-        assert_eq!(out, Movement { change: 4, stock_after: 9 });
-        assert_eq!(apply(&conn, id, -3, "Terjual", "Admin").unwrap().stock_after, 6);
+        assert_eq!(
+            out,
+            Movement {
+                change: 4,
+                stock_after: 9
+            }
+        );
+        assert_eq!(
+            apply(&conn, id, -3, "Terjual", "Admin")
+                .unwrap()
+                .stock_after,
+            6
+        );
         assert_eq!(movements(&conn, id), vec![(4, 9), (-3, 6)]);
     }
 
@@ -213,13 +226,19 @@ mod tests {
     fn zero_change_is_rejected() {
         let conn = test_db();
         let id = make_product(&conn, "P-3", 1);
-        assert!(matches!(apply(&conn, id, 0, "", "Admin"), Err(StockError::NoChange)));
+        assert!(matches!(
+            apply(&conn, id, 0, "", "Admin"),
+            Err(StockError::NoChange)
+        ));
     }
 
     #[test]
     fn missing_product_is_reported() {
         let conn = test_db();
-        assert!(matches!(apply(&conn, 404, 1, "", "Admin"), Err(StockError::NotFound)));
+        assert!(matches!(
+            apply(&conn, 404, 1, "", "Admin"),
+            Err(StockError::NotFound)
+        ));
     }
 
     #[test]
@@ -235,8 +254,11 @@ mod tests {
     fn recompute_derives_stock_from_base_plus_movements() {
         let conn = test_db();
         let id = make_product(&conn, "P-5", 999);
-        conn.execute("UPDATE products SET stock_base = 10 WHERE id = ?1", params![id])
-            .unwrap();
+        conn.execute(
+            "UPDATE products SET stock_base = 10 WHERE id = ?1",
+            params![id],
+        )
+        .unwrap();
         apply(&conn, id, -4, "Terjual", "Admin").unwrap();
         apply(&conn, id, 2, "Restok", "Admin").unwrap();
         assert_eq!(recompute(&conn, id).unwrap(), 8);

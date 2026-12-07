@@ -1192,8 +1192,11 @@ mod tests {
         // Skema sinkronisasi belum ada: bootstrap harus membuatnya sendiri.
         let mut conn = bare_connection();
         let cfg = config();
-        conn.execute("INSERT INTO products (code, name) VALUES ('P-1', 'Oli')", [])
-            .unwrap();
+        conn.execute(
+            "INSERT INTO products (code, name) VALUES ('P-1', 'Oli')",
+            [],
+        )
+        .unwrap();
 
         bootstrap(&mut conn, &cfg).unwrap();
         let after_first: i64 = conn

@@ -1,4 +1,4 @@
-use crate::auth::{AppState, ALL, MANAGERS, require_role};
+use crate::auth::{ALL, AppState, MANAGERS, require_role};
 use crate::stock;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
@@ -206,7 +206,9 @@ fn validate(input: &ProductInput) -> Result<(), String> {
     if input.name.trim().is_empty() {
         return Err("Nama produk wajib diisi.".into());
     }
-    if input.cost_price.is_some_and(|cost| cost < 0) || input.sell_price.is_some_and(|price| price < 0) {
+    if input.cost_price.is_some_and(|cost| cost < 0)
+        || input.sell_price.is_some_and(|price| price < 0)
+    {
         return Err("Harga tidak boleh negatif.".into());
     }
     if let Some(reseller) = input.reseller_price
@@ -1144,7 +1146,12 @@ mod tests {
         let hasil = search_products(&conn, "spool verza").unwrap();
         assert_eq!(hasil.len(), 1);
         assert_eq!(hasil[0].id, spool.id);
-        assert_eq!(search_products(&conn, "starter spool megapro").unwrap().len(), 1);
+        assert_eq!(
+            search_products(&conn, "starter spool megapro")
+                .unwrap()
+                .len(),
+            1
+        );
         assert_eq!(search_products(&conn, "roler vario 150").unwrap().len(), 1);
         assert_eq!(search_products(&conn, "vario 1500").unwrap().len(), 0);
     }

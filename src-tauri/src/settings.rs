@@ -1,5 +1,5 @@
-use crate::auth::{require_role, AppState, ALL, MANAGERS};
-use rusqlite::{params, Connection, OptionalExtension};
+use crate::auth::{ALL, AppState, MANAGERS, require_role};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
@@ -56,9 +56,11 @@ impl Default for Settings {
 }
 
 pub fn load(conn: &Connection) -> Settings {
-    conn.query_row("SELECT value FROM settings WHERE key = ?1", params![KEY], |r| {
-        r.get::<_, String>(0)
-    })
+    conn.query_row(
+        "SELECT value FROM settings WHERE key = ?1",
+        params![KEY],
+        |r| r.get::<_, String>(0),
+    )
     .optional()
     .ok()
     .flatten()
@@ -81,7 +83,10 @@ fn validate(settings: &Settings) -> Result<(), String> {
     if settings.store_name.trim().is_empty() {
         return Err("Nama toko wajib diisi.".into());
     }
-    if !matches!(settings.printer_mode.as_str(), "windows" | "network" | "bluetooth") {
+    if !matches!(
+        settings.printer_mode.as_str(),
+        "windows" | "network" | "bluetooth"
+    ) {
         return Err("Mode printer tidak dikenal.".into());
     }
     if !matches!(settings.paper_width, 58 | 80) {
@@ -98,7 +103,8 @@ fn validate(settings: &Settings) -> Result<(), String> {
     if settings.printer_mode == "windows" && settings.printer_name.trim().is_empty() {
         return Err("Pilih printer Windows terlebih dahulu.".into());
     }
-    if settings.printer_mode == "bluetooth" && settings.printer_bluetooth_address.trim().is_empty() {
+    if settings.printer_mode == "bluetooth" && settings.printer_bluetooth_address.trim().is_empty()
+    {
         return Err("Pilih printer Bluetooth terlebih dahulu.".into());
     }
     Ok(())

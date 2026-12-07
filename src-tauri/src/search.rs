@@ -150,7 +150,10 @@ mod tests {
 
     #[test]
     fn splits_query_ignoring_punctuation() {
-        assert_eq!(tokens("Spool Assy - Verza 150"), vec!["spool", "assy", "verza", "150"]);
+        assert_eq!(
+            tokens("Spool Assy - Verza 150"),
+            vec!["spool", "assy", "verza", "150"]
+        );
         assert!(tokens("   ").is_empty());
     }
 
@@ -180,7 +183,11 @@ mod tests {
     #[test]
     fn main_name_ranks_above_second_name() {
         let utama = score("kampas", &[("Kampas Rem", 0.0, true), ("", 1.5, true)]).unwrap();
-        let kedua = score("belakang", &[("Kampas Rem", 0.0, true), ("Kampas belakang", 1.5, true)]).unwrap();
+        let kedua = score(
+            "belakang",
+            &[("Kampas Rem", 0.0, true), ("Kampas belakang", 1.5, true)],
+        )
+        .unwrap();
         assert!(utama < kedua);
     }
 

@@ -1,5 +1,5 @@
-use crate::auth::{require_role, AppState, ALL, MANAGERS};
-use rusqlite::{params, Connection, OptionalExtension};
+use crate::auth::{ALL, AppState, MANAGERS, require_role};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -90,7 +90,11 @@ fn get_customer(conn: &Connection, id: i64) -> Result<Customer, String> {
 fn clean_phone(phone: Option<String>) -> Option<String> {
     let value = phone.unwrap_or_default();
     let trimmed = value.trim().to_string();
-    if trimmed.is_empty() { None } else { Some(trimmed) }
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
 }
 
 fn insert_customer(conn: &Connection, input: &CustomerInput) -> Result<Customer, String> {
@@ -101,7 +105,13 @@ fn insert_customer(conn: &Connection, input: &CustomerInput) -> Result<Customer,
     let phone = clean_phone(input.phone.clone());
     conn.execute(
         "INSERT INTO customers (name, phone, address, note, active) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![name, phone, input.address.trim(), input.note.trim(), input.active as i64],
+        params![
+            name,
+            phone,
+            input.address.trim(),
+            input.note.trim(),
+            input.active as i64
+        ],
     )
     .map_err(|e| {
         if e.to_string().contains("UNIQUE") {
@@ -127,7 +137,14 @@ fn update_customer_row(
     conn.execute(
         "UPDATE customers SET name = ?1, phone = ?2, address = ?3, note = ?4, active = ?5,
             updated_at = datetime('now', 'localtime') WHERE id = ?6",
-        params![name, phone, input.address.trim(), input.note.trim(), input.active as i64, id],
+        params![
+            name,
+            phone,
+            input.address.trim(),
+            input.note.trim(),
+            input.active as i64,
+            id
+        ],
     )
     .map_err(|e| {
         if e.to_string().contains("UNIQUE") {
@@ -140,7 +157,10 @@ fn update_customer_row(
 }
 
 #[tauri::command]
-pub fn list_customers(state: State<AppState>, search: Option<String>) -> Result<Vec<Customer>, String> {
+pub fn list_customers(
+    state: State<AppState>,
+    search: Option<String>,
+) -> Result<Vec<Customer>, String> {
     require_role(&state, ALL)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     let pattern = format!("%{}%", search.unwrap_or_default().trim());
@@ -246,7 +266,9 @@ mod tests {
     fn phone_must_be_unique() {
         let conn = test_db();
         insert_customer(&conn, &input("A", Some("0812"))).unwrap();
-        let err = insert_customer(&conn, &input("B", Some("0812"))).err().unwrap();
+        let err = insert_customer(&conn, &input("B", Some("0812")))
+            .err()
+            .unwrap();
         assert!(err.contains("telepon"));
     }
 
@@ -261,7 +283,9 @@ mod tests {
         )
         .unwrap();
         let list = {
-            let mut stmt = conn.prepare(&format!("{CUSTOMER_SELECT} ORDER BY c.id")).unwrap();
+            let mut stmt = conn
+                .prepare(&format!("{CUSTOMER_SELECT} ORDER BY c.id"))
+                .unwrap();
             stmt.query_map([], row_to_customer)
                 .unwrap()
                 .collect::<rusqlite::Result<Vec<_>>>()

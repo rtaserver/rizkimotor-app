@@ -1,10 +1,9 @@
 use argon2::{
-    password_hash::{PasswordHasher, PasswordVerifier, SaltString},
     Argon2,
+    password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
-use argon2::password_hash::PasswordHash;
 use rand_core::{OsRng, RngCore};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
@@ -219,9 +218,9 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
 }
 
 fn hash_password(password: &str) -> Result<String, String> {
-    let salt = SaltString::generate(&mut OsRng);
+    // Salt acak dibuat sendiri oleh Argon2 (feature getrandom), lalu disimpan di hash PHC.
     Argon2::default()
-        .hash_password(password.as_bytes(), &salt)
+        .hash_password(password.as_bytes())
         .map(|h| h.to_string())
         .map_err(|e| format!("Gagal menyimpan password: {e}"))
 }
@@ -535,7 +534,10 @@ pub fn login(
 
 /// Menyimpan atau menghapus foto profil pengguna yang sedang login.
 #[tauri::command]
-pub fn update_my_avatar(state: State<AppState>, avatar: Option<String>) -> Result<AuthUser, String> {
+pub fn update_my_avatar(
+    state: State<AppState>,
+    avatar: Option<String>,
+) -> Result<AuthUser, String> {
     let me = require_role(&state, ALL)?;
     let avatar = match avatar {
         Some(data) => {
@@ -551,8 +553,11 @@ pub fn update_my_avatar(state: State<AppState>, avatar: Option<String>) -> Resul
         None => None,
     };
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-    conn.execute("UPDATE users SET avatar = ?1 WHERE id = ?2", params![avatar, me.id])
-        .map_err(|e| e.to_string())?;
+    conn.execute(
+        "UPDATE users SET avatar = ?1 WHERE id = ?2",
+        params![avatar, me.id],
+    )
+    .map_err(|e| e.to_string())?;
     let user = conn
         .query_row(
             "SELECT id, username, name, role, active, avatar FROM users WHERE id = ?1",
@@ -630,11 +635,9 @@ pub struct UpdateUser {
 
 fn update_user_row(conn: &Connection, id: i64, input: &UpdateUser) -> Result<AuthUser, String> {
     let current = conn
-        .query_row(
-            "SELECT role FROM users WHERE id = ?1",
-            params![id],
-            |r| r.get::<_, String>(0),
-        )
+        .query_row("SELECT role FROM users WHERE id = ?1", params![id], |r| {
+            r.get::<_, String>(0)
+        })
         .optional()
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "Pengguna tidak ditemukan.".to_string())?;
@@ -808,7 +811,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn module_keys_are_unique_and_ordered() {
         let mut seen = std::collections::HashSet::new();
@@ -850,7 +852,10 @@ mod tests {
     #[test]
     fn decide_rejects_a_role_outside_the_policy() {
         let kasir = user_of(Role::Pegawai);
-        assert_eq!(decide(Some(&kasir), MANAGERS).unwrap_err(), Denied::Forbidden);
+        assert_eq!(
+            decide(Some(&kasir), MANAGERS).unwrap_err(),
+            Denied::Forbidden
+        );
         assert_eq!(decide(Some(&kasir), ALL).unwrap().role, Role::Pegawai);
     }
 

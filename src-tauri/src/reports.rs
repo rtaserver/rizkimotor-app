@@ -1,9 +1,9 @@
 use crate::auth::{AppState, MANAGERS, OWNER, require_role};
 use rusqlite::{Connection, params};
 use serde::Serialize;
-use std::path::PathBuf;
 #[cfg(not(mobile))]
 use std::path::Path;
+use std::path::PathBuf;
 #[cfg(not(mobile))]
 use std::process::Command;
 use tauri::State;
@@ -332,8 +332,7 @@ fn reports_dir(state: &AppState) -> Result<PathBuf, String> {
         .parent()
         .ok_or("Folder data aplikasi tidak ditemukan.")?
         .join("Laporan");
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| format!("Folder laporan tidak dapat dibuat: {e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Folder laporan tidak dapat dibuat: {e}"))?;
     Ok(dir)
 }
 

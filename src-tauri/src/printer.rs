@@ -74,7 +74,13 @@ pub fn money(value: i64) -> String {
 
 fn ascii(text: &str) -> String {
     text.chars()
-        .map(|c| if c.is_ascii() && !c.is_control() { c } else { 0x3f as char })
+        .map(|c| {
+            if c.is_ascii() && !c.is_control() {
+                c
+            } else {
+                0x3f as char
+            }
+        })
         .collect()
 }
 
@@ -83,7 +89,10 @@ fn clip(text: &str, width: usize) -> String {
     if text.chars().count() <= width {
         text.to_string()
     } else {
-        text.chars().take(width.saturating_sub(1)).collect::<String>() + "~"
+        text.chars()
+            .take(width.saturating_sub(1))
+            .collect::<String>()
+            + "~"
     }
 }
 
@@ -124,7 +133,10 @@ fn push_logo(out: &mut Vec<u8>, printable_width: usize) {
         let row = &LOGO_RASTER[source_y * source_row_bytes..(source_y + 1) * source_row_bytes];
         out.extend(std::iter::repeat_n(0u8, left_bytes));
         out.extend_from_slice(row);
-        out.extend(std::iter::repeat_n(0u8, paper_bytes - left_bytes - row_bytes));
+        out.extend(std::iter::repeat_n(
+            0u8,
+            paper_bytes - left_bytes - row_bytes,
+        ));
     }
 }
 
@@ -185,13 +197,23 @@ pub fn render(receipt: &Receipt) -> Vec<u8> {
     if receipt.debt.is_none() {
         push_line(&mut out, &two_cols("Subtotal", &money(receipt.subtotal), w));
         if receipt.discount > 0 {
-            push_line(&mut out, &two_cols("Diskon", &format!("-{}", money(receipt.discount)), w));
+            push_line(
+                &mut out,
+                &two_cols("Diskon", &format!("-{}", money(receipt.discount)), w),
+            );
         }
     }
     out.extend_from_slice(&[ESC, b'E', 1]);
     push_line(&mut out, &two_cols("TOTAL", &money(receipt.total), w));
     out.extend_from_slice(&[ESC, b'E', 0]);
-    push_line(&mut out, &two_cols(&format!("Bayar ({})", receipt.method), &money(receipt.paid), w));
+    push_line(
+        &mut out,
+        &two_cols(
+            &format!("Bayar ({})", receipt.method),
+            &money(receipt.paid),
+            w,
+        ),
+    );
     if let Some(debt) = &receipt.debt {
         push_line(&mut out, &two_cols("Total utang", &money(debt.amount), w));
         push_line(&mut out, &two_cols("Sudah dibayar", &money(debt.paid), w));
@@ -231,8 +253,18 @@ pub fn sample_receipt(settings: &Settings) -> Receipt {
         method: "Tunai".into(),
         price_type: String::new(),
         items: vec![
-            ReceiptItem { name: "Kampas Rem Depan".into(), qty: 2, price: 35_000, total: 70_000 },
-            ReceiptItem { name: "Oli Mesin 1L".into(), qty: 1, price: 55_000, total: 55_000 },
+            ReceiptItem {
+                name: "Kampas Rem Depan".into(),
+                qty: 2,
+                price: 35_000,
+                total: 70_000,
+            },
+            ReceiptItem {
+                name: "Oli Mesin 1L".into(),
+                qty: 1,
+                price: 55_000,
+                total: 55_000,
+            },
         ],
         subtotal: 125_000,
         discount: 5_000,
@@ -263,23 +295,39 @@ pub async fn print(app: &AppHandle, settings: &Settings, bytes: &[u8]) -> Result
     match settings.printer_mode.as_str() {
         "bluetooth" => {
             crate::bluetooth::print(app, &settings.printer_bluetooth_address, bytes).await?;
-            Ok(format!("Struk dikirim ke printer Bluetooth {}.", settings.printer_bluetooth_name))
+            Ok(format!(
+                "Struk dikirim ke printer Bluetooth {}.",
+                settings.printer_bluetooth_name
+            ))
         }
         "network" => {
-            let (ip, port, data) = (settings.printer_ip.clone(), settings.printer_port, bytes.to_vec());
+            let (ip, port, data) = (
+                settings.printer_ip.clone(),
+                settings.printer_port,
+                bytes.to_vec(),
+            );
             blocking(move || print_network(&ip, port, &data)).await?;
-            Ok(format!("Struk dikirim ke printer jaringan {}:{}.", settings.printer_ip, settings.printer_port))
+            Ok(format!(
+                "Struk dikirim ke printer jaringan {}:{}.",
+                settings.printer_ip, settings.printer_port
+            ))
         }
         _ => {
             #[cfg(windows)]
             {
                 let (name, data) = (settings.printer_name.clone(), bytes.to_vec());
                 blocking(move || windows_print_raw(&name, &data)).await?;
-                Ok(format!("Struk dikirim ke printer {}.", settings.printer_name))
+                Ok(format!(
+                    "Struk dikirim ke printer {}.",
+                    settings.printer_name
+                ))
             }
             #[cfg(not(windows))]
             {
-                Err("Cetak langsung hanya didukung di Windows. Gunakan mode printer jaringan.".into())
+                Err(
+                    "Cetak langsung hanya didukung di Windows. Gunakan mode printer jaringan."
+                        .into(),
+                )
             }
         }
     }
@@ -323,10 +371,10 @@ fn print_network(ip: &str, port: u16, bytes: &[u8]) -> Result<(), String> {
 
 #[cfg(windows)]
 fn windows_printers() -> Result<Vec<PrinterInfo>, String> {
-    use windows::core::PCWSTR;
     use windows::Win32::Graphics::Printing::{
         EnumPrintersW, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_INFO_4W,
     };
+    use windows::core::PCWSTR;
 
     // Panggilan pertama hanya untuk mengetahui ukuran buffer yang dibutuhkan.
     // PRINTER_ENUM_LOCAL juga mencakup printer yang ditambahkan lewat "Add Printer".
@@ -407,8 +455,8 @@ fn printer_detection_error(error: &windows::core::Error) -> String {
 /// Nama printer default Windows, dipakai untuk menandai pilihan di Pengaturan.
 #[cfg(windows)]
 fn windows_default_printer() -> Option<String> {
-    use windows::core::PWSTR;
     use windows::Win32::Graphics::Printing::GetDefaultPrinterW;
+    use windows::core::PWSTR;
 
     let mut size = 0u32;
     // Panggilan pertama untuk mendapatkan panjang nama (ERROR_INSUFFICIENT_BUFFER).
@@ -428,11 +476,11 @@ fn windows_default_printer() -> Option<String> {
 
 #[cfg(windows)]
 fn windows_print_raw(printer_name: &str, bytes: &[u8]) -> Result<(), String> {
-    use windows::core::{PCWSTR, PWSTR};
     use windows::Win32::Graphics::Printing::{
-        ClosePrinter, EndDocPrinter, EndPagePrinter, OpenPrinterW, StartDocPrinterW,
-        StartPagePrinter, WritePrinter, DOC_INFO_1W, PRINTER_HANDLE,
+        ClosePrinter, DOC_INFO_1W, EndDocPrinter, EndPagePrinter, OpenPrinterW, PRINTER_HANDLE,
+        StartDocPrinterW, StartPagePrinter, WritePrinter,
     };
+    use windows::core::{PCWSTR, PWSTR};
 
     if printer_name.trim().is_empty() {
         return Err("Pilih printer Windows terlebih dahulu di Pengaturan.".into());
@@ -443,8 +491,12 @@ fn windows_print_raw(printer_name: &str, bytes: &[u8]) -> Result<(), String> {
         .chain(std::iter::once(0))
         .collect();
     let mut handle = PRINTER_HANDLE::default();
-    unsafe { OpenPrinterW(PCWSTR::from_raw(name.as_ptr()), &mut handle, None) }
-        .map_err(|e| format!("Printer \"{printer_name}\" tidak bisa dibuka: {}", e.message()))?;
+    unsafe { OpenPrinterW(PCWSTR::from_raw(name.as_ptr()), &mut handle, None) }.map_err(|e| {
+        format!(
+            "Printer \"{printer_name}\" tidak bisa dibuka: {}",
+            e.message()
+        )
+    })?;
 
     let result = (|| -> Result<(), String> {
         let mut doc_name: Vec<u16> = "Struk Rizki Motor"
@@ -460,14 +512,20 @@ fn windows_print_raw(printer_name: &str, bytes: &[u8]) -> Result<(), String> {
 
         let job = unsafe { StartDocPrinterW(handle, 1, &doc) };
         if job == 0 {
-            return Err(format!("Gagal memulai pekerjaan cetak: {}", std::io::Error::last_os_error()));
+            return Err(format!(
+                "Gagal memulai pekerjaan cetak: {}",
+                std::io::Error::last_os_error()
+            ));
         }
         let mut page_started = false;
         let outcome = (|| -> Result<(), String> {
             if unsafe { StartPagePrinter(handle) }.as_bool() {
                 page_started = true;
             } else {
-                return Err(format!("Gagal memulai halaman: {}", std::io::Error::last_os_error()));
+                return Err(format!(
+                    "Gagal memulai halaman: {}",
+                    std::io::Error::last_os_error()
+                ));
             }
             let mut written = 0u32;
             let ok = unsafe {
@@ -479,7 +537,10 @@ fn windows_print_raw(printer_name: &str, bytes: &[u8]) -> Result<(), String> {
                 )
             };
             if !ok.as_bool() || written as usize != bytes.len() {
-                return Err(format!("Gagal mengirim data ke printer: {}", std::io::Error::last_os_error()));
+                return Err(format!(
+                    "Gagal mengirim data ke printer: {}",
+                    std::io::Error::last_os_error()
+                ));
             }
             Ok(())
         })();
@@ -561,9 +622,10 @@ mod tests {
         assert_eq!(&bytes[start + 4..start + 6], &[72, 0]);
         let data = &bytes[start + 8..start + 8 + 72 * 216];
         assert!(data.chunks(72).all(|row| row[..12].iter().all(|b| *b == 0)));
-        assert!(data
-            .chunks(72)
-            .any(|row| row[12..60].iter().any(|b| *b != 0)));
+        assert!(
+            data.chunks(72)
+                .any(|row| row[12..60].iter().any(|b| *b != 0))
+        );
     }
 
     /// Mengurai struk menjadi baris teks, dengan melewati perintah ESC/POS.
@@ -613,7 +675,10 @@ mod tests {
             let bytes = render(&receipt(paper));
             for line in printable_lines(&bytes) {
                 let len = line.chars().count();
-                assert!(len <= char_width(paper), "baris terlalu panjang ({len}): {line}");
+                assert!(
+                    len <= char_width(paper),
+                    "baris terlalu panjang ({len}): {line}"
+                );
             }
         }
     }
