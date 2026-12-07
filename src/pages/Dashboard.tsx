@@ -149,7 +149,7 @@ export default function Dashboard({ user, onLogout, onUserChange }: Props) {
             onClick={() => setMenuOpen(false)}
             aria-label="Tutup menu"
           >
-            <IconX size={16} />
+            <IconX size={18} />
           </button>
         </div>
 
