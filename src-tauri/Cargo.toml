@@ -1,6 +1,6 @@
 [package]
 name = "rizkimotor"
-version = "0.8.0"
+version = "0.8.1"
 description = "Rizki Motor desktop app"
 authors = ["Rizki Motor"]
 edition = "2024"

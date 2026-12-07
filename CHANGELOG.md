@@ -5,6 +5,11 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-07
+
+### Diperbaiki
+
+- **Ikon aplikasi Android** kini memakai logo Rizki Motor yang sama dengan aplikasi desktop. APK sebelumnya memakai ikon bawaan Tauri karena folder ikon Android belum pernah dibuat ulang setelah ikon aplikasi diganti. Ikon adaptif (Android 8+), ikon bulat, dan semua kerapatan layar ikut diperbarui; vektor ikon bawaan Tauri yang tidak terpakai dihapus.
 ## [0.8.0] - 2026-12-07
 
 ### Ditambahkan
