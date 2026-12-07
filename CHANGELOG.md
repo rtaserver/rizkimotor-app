@@ -5,6 +5,16 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-08
+
+### Diperbaiki
+
+- **Aplikasi Android tidak lagi berhenti dengan galat "state not managed for field `state` on command `auth_status`" saat dibuka.** State aplikasi (koneksi database, sesi login, konfigurasi sinkronisasi) dulu didaftarkan di hook `setup`, yang baru berjalan saat `RunEvent::Ready`. Di Android, webview dibuat oleh activity dan sudah memanggil `auth_status` sebelum hook itu sempat selesai, sehingga layar awal gagal memuat. Pendaftaran state kini dipindah ke `src-tauri/src/lib.rs` tepat setelah `Builder::build()` dan sebelum event loop berjalan, jadi seluruh command selalu menemukan state-nya.
+
+### Diubah
+
+- **Seluruh dependensi diperbarui ke versi terbaru.** Rust: `argon2` 0.5 → 0.6 (salt kini dibuat sendiri lewat feature `getrandom`, tipe PHC pindah ke `password_hash::phc`), `base64` 0.22 → 0.23, dan `windows` 0.62 → 0.101 (fitur `Win32_Graphics_Gdi` ikut diaktifkan karena `OpenPrinterW` dipindah ke balik fitur itu). Hash Argon2 yang tersimpan di database tetap bisa diverifikasi karena format PHC dan parameter default tidak berubah. Frontend: `typescript` 6.0 → 7.0 (compiler native) dan `@vitejs/plugin-react` 6.3.1. CI: `actions/setup-java` v5 → v6.
+
 ## [0.9.0] - 2026-12-07
 
 ### Ditambahkan
