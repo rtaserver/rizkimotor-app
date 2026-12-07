@@ -336,7 +336,7 @@ fn locked_session<'a>(
 pub(crate) fn require_role(state: &State<AppState>, allowed: &[Role]) -> Result<AuthUser, String> {
     let session = locked_session(state)?;
     decide(session.as_ref(), allowed)
-        .map(|user| user.clone())
+        .cloned()
         .map_err(|denied| denied.message().to_string())
 }
 
