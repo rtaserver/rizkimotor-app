@@ -28,79 +28,83 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
-    builder
-        .setup(|app| {
-            let state = auth::AppState::open(app.handle())?;
-            app.manage(state);
-            database::start_sync(app.handle().clone());
-            realtime::start(app.handle().clone());
-            Ok(())
-        })
-        .invoke_handler(tauri::generate_handler![
-            auth::auth_status,
-            auth::setup_owner,
-            auth::login,
-            auth::logout,
-            auth::list_users,
-            auth::create_user,
-            auth::update_user,
-            auth::set_user_active,
-            auth::change_my_password,
-            auth::update_my_avatar,
-            products::list_categories,
-            products::create_category,
-            products::update_category,
-            products::delete_category,
-            products::list_categories_with_counts,
-            products::list_products,
-            products::create_product,
-            products::update_product,
-            products::delete_product,
-            products::create_products_from_purchase,
-            products::adjust_stock,
-            products::list_stock_movements,
-            products::list_cashier_products,
-            customers::list_customers,
-            customers::create_customer,
-            customers::update_customer,
-            customers::deactivate_customer,
-            debts::list_debts,
-            debts::debt_summary,
-            debts::pay_debt,
-            debts::print_debt_receipt,
-            sales::checkout,
-            sales::save_sale_draft,
-            sales::list_sale_drafts,
-            sales::delete_sale_draft,
-            sales::list_sales,
-            sales::get_sale_detail,
-            sales::today_summary,
-            sales::dashboard_stats,
-            sales::print_receipt,
-            purchases::list_purchase_orders,
-            purchases::get_purchase_order,
-            purchases::save_purchase_order,
-            purchases::mark_purchase_ordered,
-            purchases::receive_purchase_order,
-            purchases::delete_purchase_order,
-            reports::sales_report,
-            reports::sales_report_rows,
-            reports::save_report_csv,
-            reports::open_report_folder,
-            reports::reset_sales_history,
-            database::database_status,
-            database::database_config,
-            database::database_test,
-            database::database_save,
-            database::database_sync_now,
-            database::database_retry_failed,
-            database::database_schema_sql,
-            settings::get_settings,
-            settings::save_settings,
-            settings::list_printers,
-            settings::list_bluetooth_printers,
-            settings::test_print,
-        ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        auth::auth_status,
+        auth::setup_owner,
+        auth::login,
+        auth::logout,
+        auth::list_users,
+        auth::create_user,
+        auth::update_user,
+        auth::set_user_active,
+        auth::change_my_password,
+        auth::update_my_avatar,
+        products::list_categories,
+        products::create_category,
+        products::update_category,
+        products::delete_category,
+        products::list_categories_with_counts,
+        products::list_products,
+        products::create_product,
+        products::update_product,
+        products::delete_product,
+        products::create_products_from_purchase,
+        products::adjust_stock,
+        products::list_stock_movements,
+        products::list_cashier_products,
+        customers::list_customers,
+        customers::create_customer,
+        customers::update_customer,
+        customers::deactivate_customer,
+        debts::list_debts,
+        debts::debt_summary,
+        debts::pay_debt,
+        debts::print_debt_receipt,
+        sales::checkout,
+        sales::save_sale_draft,
+        sales::list_sale_drafts,
+        sales::delete_sale_draft,
+        sales::list_sales,
+        sales::get_sale_detail,
+        sales::today_summary,
+        sales::dashboard_stats,
+        sales::print_receipt,
+        purchases::list_purchase_orders,
+        purchases::get_purchase_order,
+        purchases::save_purchase_order,
+        purchases::mark_purchase_ordered,
+        purchases::receive_purchase_order,
+        purchases::delete_purchase_order,
+        reports::sales_report,
+        reports::sales_report_rows,
+        reports::save_report_csv,
+        reports::open_report_folder,
+        reports::reset_sales_history,
+        database::database_status,
+        database::database_config,
+        database::database_test,
+        database::database_save,
+        database::database_sync_now,
+        database::database_retry_failed,
+        database::database_schema_sql,
+        settings::get_settings,
+        settings::save_settings,
+        settings::list_printers,
+        settings::list_bluetooth_printers,
+        settings::test_print,
+    ]);
+
+    // State didaftarkan sebelum event loop berjalan. Di Android, webview dibuat
+    // oleh activity dan sudah bisa memanggil command sebelum Rust sampai ke
+    // RunEvent::Ready, sehingga inisialisasi di Builder::setup memunculkan galat
+    // "state not managed for field `state` on command `auth_status`".
+    let app = builder
+        .build(tauri::generate_context!())
+        .expect("gagal menyiapkan aplikasi");
+    let state = auth::AppState::open(app.handle()).expect("gagal membuka database aplikasi");
+    app.manage(state);
+    database::start_sync(app.handle().clone());
+    realtime::start(app.handle().clone());
+
+    app.run(|_, _| {});
 }
