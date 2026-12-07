@@ -277,9 +277,15 @@ p { margin: 0; }
 .logout-btn { color: var(--text-tertiary); border: 0; background: transparent; padding: 0.35rem; border-radius: var(--radius-xs); display: grid; place-items: center; }
 .logout-btn:hover { background: var(--red-soft); color: var(--red); }
 
-.content { flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+.content { flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
 .mobile-bar { display: none; align-items: center; gap: var(--space-3); height: 52px; padding: 0 0.8rem; border-bottom: 1px solid var(--outline-variant); background: var(--surface-low); }
-.page-scroll { flex: 1; overflow-y: auto; }
+.page-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
 .page { max-width: 1180px; margin: 0 auto; padding: 1.2rem 1.4rem 2rem; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.8rem; margin-bottom: 1rem; flex-wrap: wrap; }
 .page-head h1 { font-size: var(--font-size-2xl); }
