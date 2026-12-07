@@ -33,6 +33,7 @@ import {
   resolveLines,
   type DraftLine,
 } from "../purchaseDraft";
+import { matchesSearch, normalizeSearch } from "../search";
 import { ConfirmDialog, EmptyState, ErrorState, Modal, digitsOnly, formatDate, formatDateTime, todayInput, useToast } from "../ui";
 
 const statusClass = (status: PurchaseStatus) =>
@@ -147,24 +148,17 @@ export default function PurchasesPage() {
   );
 
   const visibleProducts = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const rank = (product: Product) =>
-      product.name.toLowerCase().startsWith(query)
-        ? 0
-        : product.code.toLowerCase().startsWith(query)
-          ? 1
-          : 2;
+    const query = normalizeSearch(search);
+    const rank = (product: Product) => {
+      const name = normalizeSearch(product.name);
+      const code = normalizeSearch(product.code);
+      return name.startsWith(query) ? 0 : code.startsWith(query) ? 1 : 2;
+    };
     return products
       .filter((product) =>
         mode === "all" ? true : mode === "low" ? product.stock <= product.minStock : chosenIds.has(product.id),
       )
-      .filter(
-        (product) =>
-          !query ||
-          product.name.toLowerCase().includes(query) ||
-          (product.secondName ?? "").toLowerCase().includes(query) ||
-          product.code.toLowerCase().includes(query),
-      )
+      .filter((product) => matchesSearch(product, search))
       .sort((a, b) => {
         if (query) {
           const difference = rank(a) - rank(b);
@@ -195,18 +189,14 @@ export default function PurchasesPage() {
     return lines.find((line) => line.productId === null && normalizeName(line.name) === query) ?? null;
   }, [lines, manualName]);
 
-  const visibleLines = useMemo(() => {
-    const query = normalizeName(draftSearch);
-    if (!query) return lines;
-    return lines.filter(
-      (line) => normalizeName(line.name).includes(query) || line.code.toLowerCase().includes(query),
-    );
-  }, [draftSearch, lines]);
+  const visibleLines = useMemo(
+    () => lines.filter((line) => matchesSearch({ name: line.name, code: line.code }, draftSearch)),
+    [draftSearch, lines],
+  );
 
   const draftCatalogMatch = useMemo(() => {
-    const query = normalizeName(draftSearch);
-    if (query.length < 2 || visibleLines.length > 0) return null;
-    return products.find((product) => normalizeName(product.name).includes(query)) ?? null;
+    if (normalizeName(draftSearch).length < 2 || visibleLines.length > 0) return null;
+    return products.find((product) => matchesSearch(product, draftSearch)) ?? null;
   }, [draftSearch, products, visibleLines]);
 
   const total = useMemo(

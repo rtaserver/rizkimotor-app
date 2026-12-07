@@ -9,6 +9,7 @@ mod purchases;
 mod realtime;
 mod reports;
 mod sales;
+mod search;
 mod settings;
 mod stock;
 mod sync;

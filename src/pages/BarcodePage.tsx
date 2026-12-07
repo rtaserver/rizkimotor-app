@@ -6,6 +6,7 @@ import { priceCodeOrDash } from "../priceCode";
 import { printBarcodeLabels } from "../print";
 import { ErrorState, digitsOnly, useToast } from "../ui";
 import { humanError } from "../errors";
+import { matchesSearch } from "../search";
 
 function PriceCodeChip({ label, code }: { label: string; code: string }) {
   return (
@@ -47,16 +48,10 @@ export default function BarcodePage() {
     load();
   }, [load]);
 
-  const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    if (!query) return products;
-    return products.filter(
-      (product) =>
-        product.name.toLowerCase().includes(query) ||
-        (product.secondName ?? "").toLowerCase().includes(query) ||
-        product.code.toLowerCase().includes(query),
-    );
-  }, [products, search]);
+  const filtered = useMemo(
+    () => products.filter((product) => matchesSearch(product, search)),
+    [products, search],
+  );
 
   const preview = products.find((product) => product.id === previewId) ?? filtered[0] ?? null;
   const selectedCount = Object.values(selected).reduce((sum, qty) => sum + qty, 0);

@@ -22,6 +22,7 @@ import {
 import { ConfirmDialog, ErrorState, Modal, digitsOnly, useToast } from "../ui";
 import { humanError } from "../errors";
 import { printBarcodeLabels } from "../print";
+import { matchesSearch } from "../search";
 
 type FormState = {
   code: string;
@@ -130,7 +131,6 @@ export default function ProductsPage() {
 
   const parentOptions = useMemo(() => categories.filter((category) => category.parentId === null), [categories]);
   const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
     return rows.filter((product) => {
       if (categoryFilter) {
         const selected = Number(categoryFilter);
@@ -143,13 +143,7 @@ export default function ProductsPage() {
         }
       }
       if (statusFilter !== "all" && stockLevel(product) !== statusFilter) return false;
-      if (!query) return true;
-      return (
-        product.name.toLowerCase().includes(query) ||
-        (product.secondName ?? "").toLowerCase().includes(query) ||
-        product.code.toLowerCase().includes(query) ||
-        (product.description ?? "").toLowerCase().includes(query)
-      );
+      return matchesSearch(product, search);
     });
   }, [rows, categories, search, categoryFilter, statusFilter]);
 

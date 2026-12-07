@@ -18,6 +18,7 @@ import {
   IconClock,
 } from "../icons";
 import { formatRupiah, stockLevel } from "../products";
+import { matchesSearch } from "../search";
 import {
   PAYMENT_LABEL,
   salesApi,
@@ -114,20 +115,14 @@ export default function KasirPage() {
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [products]);
 
-  const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return products.filter((product) => {
-      if (category !== "all" && product.categoryId !== category) return false;
-      if (!query) return true;
-      return (
-        product.name.toLowerCase().includes(query) ||
-        (product.secondName ?? "").toLowerCase().includes(query) ||
-        product.code.toLowerCase().includes(query) ||
-        (product.categoryName ?? "").toLowerCase().includes(query) ||
-        (product.parentCategoryName ?? "").toLowerCase().includes(query)
-      );
-    });
-  }, [products, search, category]);
+  const filtered = useMemo(
+    () =>
+      products.filter(
+        (product) =>
+          (category === "all" || product.categoryId === category) && matchesSearch(product, search),
+      ),
+    [products, search, category],
+  );
 
   const { subtotal, discount: discountValue, total } = totals(cart, discount);
   const unpricedManualCount = countUnpricedManual(cart);

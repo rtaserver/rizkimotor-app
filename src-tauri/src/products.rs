@@ -490,19 +490,38 @@ pub fn list_products(
     search_products(&conn, &search.unwrap_or_default())
 }
 
+/// Pencarian memakai aturan crate::search: semua kata kunci harus cocok,
+/// boleh tidak berurutan dan tahan salah ketik, jadi "spool verza" tetap
+/// menemukan "Spool Assy - Verza 150 / Megapro New FI 2014".
 fn search_products(conn: &Connection, search: &str) -> Result<Vec<Product>, String> {
-    let pattern = format!("%{}%", search.trim());
-    let sql = format!(
-        "{PRODUCT_SELECT} WHERE p.code LIKE ?1 OR p.name LIKE ?1 OR p.second_name LIKE ?1
-           OR c.name LIKE ?1 OR pc.name LIKE ?1 ORDER BY p.name COLLATE NOCASE"
-    );
+    let sql = format!("{PRODUCT_SELECT} ORDER BY p.name COLLATE NOCASE");
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
     let rows = stmt
-        .query_map(params![pattern], row_to_product)
+        .query_map([], row_to_product)
         .map_err(|e| e.to_string())?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|e| e.to_string())?;
-    Ok(rows)
+    Ok(rows
+        .into_iter()
+        .filter(|product| {
+            crate::search::score(
+                search,
+                &[
+                    (product.name.as_str(), 0.0, true),
+                    (product.second_name.as_str(), 1.5, true),
+                    (product.code.as_str(), 2.5, true),
+                    (product.category_name.as_deref().unwrap_or(""), 3.0, true),
+                    (
+                        product.parent_category_name.as_deref().unwrap_or(""),
+                        3.5,
+                        true,
+                    ),
+                    (product.description.as_str(), 4.0, false),
+                ],
+            )
+            .is_some()
+        })
+        .collect())
 }
 #[tauri::command]
 pub fn create_product(state: State<AppState>, input: ProductInput) -> Result<Product, String> {
@@ -839,7 +858,6 @@ pub fn list_cashier_products(
 ) -> Result<Vec<CashierProduct>, String> {
     require_role(&state, ALL)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-    let pattern = format!("%{}%", search.trim());
     let mut stmt = conn
         .prepare(
             "SELECT p.id, p.code, p.name, p.second_name, p.category_id, c.name, pc.name,
@@ -848,13 +866,11 @@ pub fn list_cashier_products(
              LEFT JOIN categories c ON c.id = p.category_id
              LEFT JOIN categories pc ON pc.id = c.parent_id
              WHERE p.active = 1
-               AND (p.code LIKE ?1 OR p.name LIKE ?1 OR p.second_name LIKE ?1
-                    OR c.name LIKE ?1 OR pc.name LIKE ?1)
              ORDER BY p.name COLLATE NOCASE",
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
-        .query_map(params![pattern], |r| {
+        .query_map([], |r| {
             Ok(CashierProduct {
                 id: r.get(0)?,
                 code: r.get(1)?,
@@ -874,7 +890,26 @@ pub fn list_cashier_products(
         .map_err(|e| e.to_string())?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|e| e.to_string())?;
-    Ok(rows)
+    Ok(rows
+        .into_iter()
+        .filter(|product| {
+            crate::search::score(
+                &search,
+                &[
+                    (product.name.as_str(), 0.0, true),
+                    (product.second_name.as_str(), 1.5, true),
+                    (product.code.as_str(), 2.5, true),
+                    (product.category_name.as_deref().unwrap_or(""), 3.0, true),
+                    (
+                        product.parent_category_name.as_deref().unwrap_or(""),
+                        3.5,
+                        true,
+                    ),
+                ],
+            )
+            .is_some()
+        })
+        .collect())
 }
 #[cfg(test)]
 mod tests {
@@ -1093,6 +1128,25 @@ mod tests {
         harga.sell_price = Some(18_000);
         let hasil = update_product_row(&conn, created[0].id, harga).unwrap();
         assert_eq!(hasil.sell_price, 18_000);
+    }
+
+    #[test]
+    fn search_matches_word_order_and_typos() {
+        let mut conn = test_db();
+        let mut data = input("SPR-101", 0);
+        data.name = "Spool Assy - Verza 150 / Megapro New FI 2014".into();
+        data.second_name = "Stator Assy - Verza 150 / Megapro New FI".into();
+        let spool = insert_product(&mut conn, "Owner", data).unwrap();
+        let mut data = input("SPR-102", 0);
+        data.name = "Roller Set - Vario 125 / 150 / Genio".into();
+        insert_product(&mut conn, "Owner", data).unwrap();
+
+        let hasil = search_products(&conn, "spool verza").unwrap();
+        assert_eq!(hasil.len(), 1);
+        assert_eq!(hasil[0].id, spool.id);
+        assert_eq!(search_products(&conn, "starter spool megapro").unwrap().len(), 1);
+        assert_eq!(search_products(&conn, "roler vario 150").unwrap().len(), 1);
+        assert_eq!(search_products(&conn, "vario 1500").unwrap().len(), 0);
     }
 
     #[test]

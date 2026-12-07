@@ -5,6 +5,12 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-07
+
+### Diubah
+
+- **Pencarian produk memahami kata kunci yang tidak berurutan dan salah ketik.** Setiap kata yang diketik harus ditemukan pada nama, nama kedua, kode, atau kategori produk, sehingga “spool verza” menemukan “Spool Assy - Verza 150 / Megapro New FI 2014”, “starter spool megapro” menemukan produk yang sama lewat nama kedua “Stator Assy …”, dan “roler vario 150” menemukan “Roller Set - Vario 125 / 150 / Genio”. Awalan kata ikut dicari, angka harus sama persis, dan kecocokan pada nama utama diutamakan. Aturan yang sama dipakai halaman **Produk**, **Kasir**, **Cetak Barcode**, dan **Daftar Belanja** lewat `src/search.ts`, dengan aturan setara di `src-tauri/src/search.rs` untuk pencarian di backend.
+
 ## [0.8.3] - 2026-12-07
 
 ### Ditambahkan
