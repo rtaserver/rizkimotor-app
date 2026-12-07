@@ -3230,7 +3230,7 @@ name = "rizkimotor"
 version = "0.9.0"
 dependencies = [
  "argon2",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "futures-util",
  "rand_core 0.6.4",
