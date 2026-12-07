@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { humanError } from "../errors";
 import {
   IconAlert,
@@ -24,21 +24,16 @@ import {
   type StoreInfo,
 } from "../purchases";
 import { settingsApi, type Settings } from "../settings";
+import {
+  addManual,
+  addProduct,
+  lineKey,
+  lineTotal,
+  normalizeName,
+  resolveLines,
+  type DraftLine,
+} from "../purchaseDraft";
 import { ConfirmDialog, EmptyState, ErrorState, Modal, digitsOnly, formatDate, formatDateTime, todayInput, useToast } from "../ui";
-
-type DraftLine = {
-  key: string;
-  productId: number | null;
-  code: string;
-  name: string;
-  qty: string;
-  costPrice: number;
-  stock: number | null;
-  minStock: number | null;
-};
-
-const lineKey = () => `line-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-const lineTotal = (line: DraftLine) => (Number(digitsOnly(line.qty)) || 0) * line.costPrice;
 
 const statusClass = (status: PurchaseStatus) =>
   status === "RECEIVED" ? "badge-success" : status === "ORDERED" ? "badge-warning" : "badge-neutral";
@@ -58,8 +53,9 @@ const storeFromSettings = (settings: Settings | null): StoreInfo =>
     ? { name: settings.storeName, address: settings.storeAddress, phone: settings.storePhone }
     : defaultStore;
 
+// Daftar lama bisa memuat barang kembar; digabung supaya tidak dipesan dua kali.
 const draftFromOrder = (order: PurchaseOrder, products: Product[]): DraftLine[] =>
-  order.items.map((item) => {
+  resolveLines(order.items.map((item) => {
     const product = item.productId ? products.find((row) => row.id === item.productId) : undefined;
     return {
       key: lineKey(),
@@ -71,7 +67,7 @@ const draftFromOrder = (order: PurchaseOrder, products: Product[]): DraftLine[] 
       stock: product ? product.stock : null,
       minStock: product ? product.minStock : null,
     };
-  });
+  }), products);
 
 export default function PurchasesPage() {
   const toast = useToast();
@@ -81,7 +77,8 @@ export default function PurchasesPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [mode, setMode] = useState<"low" | "all">("low");
+  const [draftSearch, setDraftSearch] = useState("");
+  const [mode, setMode] = useState<"low" | "all" | "list">("low");
 
   const [editing, setEditing] = useState<PurchaseOrder | null>(null);
   const [supplierName, setSupplierName] = useState("");
@@ -90,6 +87,10 @@ export default function PurchasesPage() {
   const [orderDate, setOrderDate] = useState(todayInput());
   const [note, setNote] = useState("");
   const [lines, setLines] = useState<DraftLine[]>([]);
+  // Salinan terbaru untuk klik beruntun: dua klik dalam satu render tidak boleh
+  // saling menimpa sehingga salah satu barang hilang dari daftar.
+  const linesRef = useRef<DraftLine[]>(lines);
+  linesRef.current = lines;
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
@@ -140,10 +141,23 @@ export default function PurchasesPage() {
     [products],
   );
 
+  const chosenIds = useMemo(
+    () => new Set(lines.map((line) => line.productId).filter((id): id is number => id !== null)),
+    [lines],
+  );
+
   const visibleProducts = useMemo(() => {
     const query = search.trim().toLowerCase();
+    const rank = (product: Product) =>
+      product.name.toLowerCase().startsWith(query)
+        ? 0
+        : product.code.toLowerCase().startsWith(query)
+          ? 1
+          : 2;
     return products
-      .filter((product) => mode === "all" || product.stock <= product.minStock)
+      .filter((product) =>
+        mode === "all" ? true : mode === "low" ? product.stock <= product.minStock : chosenIds.has(product.id),
+      )
       .filter(
         (product) =>
           !query ||
@@ -152,10 +166,48 @@ export default function PurchasesPage() {
           product.code.toLowerCase().includes(query),
       )
       .sort((a, b) => {
+        if (query) {
+          const difference = rank(a) - rank(b);
+          if (difference !== 0) return difference;
+        }
         if (a.stock !== b.stock) return a.stock - b.stock;
         return a.name.localeCompare(b.name, "id");
       });
-  }, [products, search, mode]);
+  }, [chosenIds, mode, products, search]);
+
+  const manualMatch = useMemo(() => {
+    const query = normalizeName(manualName);
+    if (!query) return null;
+    return products.find((product) => normalizeName(product.name) === query) ?? null;
+  }, [manualName, products]);
+
+  const manualSuggestions = useMemo(() => {
+    const query = normalizeName(manualName);
+    if (query.length < 3) return [];
+    return products
+      .filter((product) => normalizeName(product.name).includes(query) && normalizeName(product.name) !== query)
+      .slice(0, 3);
+  }, [manualName, products]);
+
+  const manualDuplicate = useMemo(() => {
+    const query = normalizeName(manualName);
+    if (!query) return null;
+    return lines.find((line) => line.productId === null && normalizeName(line.name) === query) ?? null;
+  }, [lines, manualName]);
+
+  const visibleLines = useMemo(() => {
+    const query = normalizeName(draftSearch);
+    if (!query) return lines;
+    return lines.filter(
+      (line) => normalizeName(line.name).includes(query) || line.code.toLowerCase().includes(query),
+    );
+  }, [draftSearch, lines]);
+
+  const draftCatalogMatch = useMemo(() => {
+    const query = normalizeName(draftSearch);
+    if (query.length < 2 || visibleLines.length > 0) return null;
+    return products.find((product) => normalizeName(product.name).includes(query)) ?? null;
+  }, [draftSearch, products, visibleLines]);
 
   const total = useMemo(
     () => lines.reduce((sum, line) => sum + lineTotal(line), 0),
@@ -177,6 +229,7 @@ export default function PurchasesPage() {
     setNote("");
     setLines([]);
     setSearch("");
+    setDraftSearch("");
   };
 
   const draftHasContent =
@@ -230,53 +283,43 @@ export default function PurchasesPage() {
     void openOrder(order.id);
   };
 
-  const suggestedQty = (product: Product) => Math.max(1, product.minStock - product.stock);
-
-  const addProduct = (product: Product) => {
+  const addToList = (product: Product) => {
     if (readOnly) return;
-    setLines((current) => {
-      const existing = current.find((line) => line.productId === product.id);
-      if (existing) {
-        return current.map((line) =>
-          line.key === existing.key
-            ? { ...line, qty: String((Number(digitsOnly(line.qty)) || 0) + suggestedQty(product)) }
-            : line,
-        );
-      }
-      return [
-        ...current,
-        {
-          key: lineKey(),
-          productId: product.id,
-          code: product.code,
-          name: product.name,
-          qty: String(suggestedQty(product)),
-          costPrice: product.costPrice,
-          stock: product.stock,
-          minStock: product.minStock,
-        },
-      ];
-    });
+    const outcome = addProduct(linesRef.current, product);
+    linesRef.current = outcome.lines;
+    setLines(outcome.lines);
+    if (outcome.converted) {
+      toast("info", `${product.name} sebelumnya barang manual — sekarang memakai produk katalognya.`);
+    } else if (outcome.result === "merged") {
+      toast("info", `${product.name} sudah ada di daftar — jumlah jadi ${outcome.qty}.`);
+    }
+  };
+
+  const applyCatalog = (product: Product) => {
+    setManualOpen(false);
+    addToList(product);
+  };
+
+  const addFirstMatch = () => {
+    const first = visibleProducts[0];
+    if (first) addToList(first);
   };
 
   const addAllLowStock = () => {
     if (readOnly) return;
-    setLines((current) => {
-      const ids = new Set(current.map((line) => line.productId).filter((id): id is number => id !== null));
-      const additions = lowStock
-        .filter((product) => !ids.has(product.id))
-        .map<DraftLine>((product) => ({
-          key: lineKey(),
-          productId: product.id,
-          code: product.code,
-          name: product.name,
-          qty: String(suggestedQty(product)),
-          costPrice: product.costPrice,
-          stock: product.stock,
-          minStock: product.minStock,
-        }));
-      return [...current, ...additions];
-    });
+    const ids = new Set(linesRef.current.map((line) => line.productId).filter((id): id is number => id !== null));
+    const names = new Set(linesRef.current.map((line) => normalizeName(line.name)));
+    const pending = lowStock.filter(
+      (product) => !ids.has(product.id) && !names.has(normalizeName(product.name)),
+    );
+    if (pending.length === 0) {
+      toast("info", "Semua barang yang perlu dibeli sudah ada di daftar.");
+      return;
+    }
+    const next = pending.reduce((acc, product) => addProduct(acc, product).lines, linesRef.current);
+    linesRef.current = next;
+    setLines(next);
+    toast("success", `${pending.length} barang ditambahkan ke daftar belanja.`);
   };
 
   const updateQty = (key: string, value: string) => {
@@ -310,20 +353,18 @@ export default function PurchasesPage() {
       setManualError("Jumlah barang minimal 1.");
       return;
     }
-    setLines((current) => [
-      ...current,
-      {
-        key: lineKey(),
-        productId: null,
-        code: "",
-        name,
-        qty: String(qty),
-        costPrice: cost,
-        stock: null,
-        minStock: null,
-      },
-    ]);
+    const outcome = addManual(linesRef.current, { name, qty, costPrice: cost }, products);
+    linesRef.current = outcome.lines;
+    setLines(outcome.lines);
     setManualOpen(false);
+    if (outcome.matched) {
+      toast(
+        "info",
+        `${outcome.matched.name} ada di katalog, jadi dicatat sebagai produk itu. Stok bertambah saat pesanan diterima.`,
+      );
+    } else if (outcome.result === "merged") {
+      toast("info", `${name} sudah ada di daftar — jumlah jadi ${outcome.qty}.`);
+    }
   };
 
   const openOrder = async (id: number) => {
@@ -472,7 +513,7 @@ export default function PurchasesPage() {
             <div className="card-head purchase-card-head">
               <div>
                 <h2>Pilih Barang</h2>
-                <p className="card-subtitle">Klik barang untuk menambah. Klik lagi untuk menambah jumlah.</p>
+                <p className="card-subtitle">Cari lebih dulu, lalu klik barang untuk menambah. Klik lagi untuk menambah jumlah.</p>
               </div>
               <button type="button" className="btn btn-secondary btn-sm" onClick={openManual} disabled={readOnly}>
                 <IconPlus size={14} /> Barang manual
@@ -487,22 +528,43 @@ export default function PurchasesPage() {
                   placeholder="Cari nama atau kode barang..."
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && search.trim() !== "") {
+                      event.preventDefault();
+                      addFirstMatch();
+                    }
+                  }}
                 />
               </div>
-              <div className="filter-pills">
-                <button type="button" className={mode === "low" ? "active" : ""} onClick={() => setMode("low")}>
-                  Perlu Dibeli ({lowStock.length})
-                </button>
-                <button type="button" className={mode === "all" ? "active" : ""} onClick={() => setMode("all")}>
-                  Semua Produk
-                </button>
+              <div className="purchase-toolbar-end">
+                <div className="filter-pills">
+                  <button type="button" className={mode === "low" ? "active" : ""} onClick={() => setMode("low")}>
+                    Perlu Dibeli ({lowStock.length})
+                  </button>
+                  {lines.length > 0 ? (
+                    <button type="button" className={mode === "list" ? "active" : ""} onClick={() => setMode("list")}>
+                      Sudah di Daftar ({lines.length})
+                    </button>
+                  ) : null}
+                  <button type="button" className={mode === "all" ? "active" : ""} onClick={() => setMode("all")}>
+                    Semua Produk
+                  </button>
+                </div>
+                {mode === "low" && lowStock.length > 0 ? (
+                  <button type="button" className="btn btn-soft btn-sm" onClick={addAllLowStock} disabled={readOnly}>
+                    <IconPackagePlus size={14} /> Tambah semua
+                  </button>
+                ) : null}
               </div>
-              {mode === "low" && lowStock.length > 0 ? (
-                <button type="button" className="btn btn-soft btn-sm" onClick={addAllLowStock} disabled={readOnly}>
-                  <IconPackagePlus size={14} /> Tambah semua
-                </button>
-              ) : null}
             </div>
+            {search.trim() !== "" && !loading && !loadError ? (
+              <p className="purchase-hint">
+                <span>{visibleProducts.length} barang cocok dengan “{search.trim()}”</span>
+                {visibleProducts.length > 0 && !readOnly ? (
+                  <span className="purchase-hint-keys">Enter menambah yang teratas</span>
+                ) : null}
+              </p>
+            ) : null}
             {loading ? (
               <div className="loading-row"><span className="spinner" /> Memuat produk...</div>
             ) : loadError ? (
@@ -510,11 +572,19 @@ export default function PurchasesPage() {
             ) : visibleProducts.length === 0 ? (
               <EmptyState
                 icon={<IconPackage size={28} />}
-                title={mode === "low" ? "Tidak ada barang yang perlu dibeli" : "Produk tidak ditemukan"}
+                title={
+                  mode === "low"
+                    ? "Tidak ada barang yang perlu dibeli"
+                    : mode === "list"
+                      ? "Belum ada barang di daftar"
+                      : "Produk tidak ditemukan"
+                }
                 description={
                   mode === "low"
                     ? "Semua stok masih di atas batas minimum. Pilih Semua Produk untuk menambah barang lain."
-                    : "Coba kata kunci lain atau tambahkan barang manual."
+                    : mode === "list"
+                      ? "Tambahkan barang dari Perlu Dibeli atau Semua Produk."
+                      : "Coba kata kunci lain, atau tambahkan barang manual bila belum ada di katalog."
                 }
               />
             ) : (
@@ -528,10 +598,14 @@ export default function PurchasesPage() {
                       key={product.id}
                       type="button"
                       className={`purchase-product ${badge.level === "habis" ? "out" : ""} ${selected ? "selected" : ""}`}
-                      onClick={() => addProduct(product)}
+                      onClick={() => addToList(product)}
                       disabled={readOnly}
                       aria-pressed={selected}
-                      title={selected ? "Tambah lagi ke daftar" : "Tambah ke daftar belanja"}
+                      title={
+                        selected
+                          ? `Sudah ${selectedLine?.qty} pcs di daftar. Klik untuk menambah jumlah.`
+                          : "Tambah ke daftar belanja"
+                      }
                     >
                       <div className="purchase-product-top">
                         <span className={`badge ${badge.className}`}>{badge.label}</span>
@@ -550,7 +624,11 @@ export default function PurchasesPage() {
                       ) : null}
                       <p className="purchase-product-code">{product.code}</p>
                       <div className="purchase-product-foot">
-                        <span>Stok {product.stock} · Min {product.minStock}</span>
+                        <span>
+                          {selected
+                            ? `Di daftar: ${selectedLine?.qty} · stok ${product.stock}`
+                            : `Stok ${product.stock} · Min ${product.minStock}`}
+                        </span>
                         <strong>{formatRupiah(product.costPrice)}</strong>
                       </div>
                     </button>
@@ -587,43 +665,58 @@ export default function PurchasesPage() {
             ) : null}
 
             <div className="purchase-editor-body">
-              <div className="purchase-form">
-                <label className="field">
-                  <span>Nama supplier</span>
-                  <input className="input" name="supplierName" autoComplete="organization" value={supplierName} onChange={(event) => setSupplierName(event.target.value)} placeholder="Contoh: CV Sumber Jaya" disabled={readOnly} />
-                </label>
-                <div className="purchase-form-row">
-                  <label className="field">
-                    <span>Telepon supplier</span>
-                    <input className="input" name="supplierPhone" type="tel" autoComplete="tel" value={supplierPhone} onChange={(event) => setSupplierPhone(event.target.value)} placeholder="Opsional" disabled={readOnly} />
-                  </label>
-                  <label className="field">
-                    <span>Tanggal pesanan</span>
-                    <input className="input" name="orderDate" type="date" value={orderDate} onChange={(event) => setOrderDate(event.target.value)} disabled={readOnly} />
-                  </label>
-                </div>
-                <label className="field">
-                  <span>Alamat supplier</span>
-                  <textarea className="textarea" value={supplierAddress} onChange={(event) => setSupplierAddress(event.target.value)} placeholder="Opsional" rows={2} disabled={readOnly} />
-                </label>
-                <label className="field">
-                  <span>Catatan</span>
-                  <textarea className="textarea" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Contoh: Mohon dikirim sebelum akhir minggu" rows={2} disabled={readOnly} />
-                </label>
-              </div>
-
               <div className="purchase-lines-head">
                 <span>Barang yang dibeli</span>
                 <span className="muted">{lines.length} jenis · {totalQty} pcs</span>
               </div>
+
+              {lines.length > 0 ? (
+                <div className="purchase-draft-search">
+                  <div className="search-box">
+                    <IconSearch size={14} />
+                    <input
+                      className="input"
+                      aria-label="Cek barang di daftar belanja"
+                      placeholder="Cek barang di daftar ini..."
+                      value={draftSearch}
+                      onChange={(event) => setDraftSearch(event.target.value)}
+                    />
+                  </div>
+                  {draftSearch.trim() !== "" ? (
+                    <span className="purchase-draft-count">
+                      {visibleLines.length === 0 ? "Tidak ada" : `${visibleLines.length} cocok`}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
 
               <div className="purchase-lines">
                 {lines.length === 0 ? (
                   <div className="pos-empty">
                     Belum ada barang. Pilih dari daftar barang atau tambahkan barang manual.
                   </div>
+                ) : visibleLines.length === 0 ? (
+                  <div className="purchase-draft-empty">
+                    <p>Tidak ada barang dengan “{draftSearch.trim()}” di daftar ini, jadi aman ditambahkan.</p>
+                    {draftCatalogMatch ? (
+                      <button
+                        type="button"
+                        className="btn btn-soft btn-sm"
+                        onClick={() => {
+                          if (!draftCatalogMatch) return;
+                          applyCatalog(draftCatalogMatch);
+                          setDraftSearch("");
+                        }}
+                      >
+                        <IconPlus size={14} /> Tambah {draftCatalogMatch.name}
+                      </button>
+                    ) : null}
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDraftSearch("")}>
+                      Tampilkan semua barang
+                    </button>
+                  </div>
                 ) : (
-                  lines.map((line) => (
+                  visibleLines.map((line) => (
                     <div className="purchase-line" key={line.key}>
                       <div className="purchase-line-top">
                         <div className="purchase-line-info">
@@ -659,6 +752,36 @@ export default function PurchasesPage() {
                     </div>
                   ))
                 )}
+              </div>
+
+              <div className="purchase-lines-head purchase-form-head">
+                <span>Detail supplier</span>
+                <span className="muted">Untuk surat pesanan</span>
+              </div>
+
+              <div className="purchase-form">
+                <label className="field">
+                  <span>Nama supplier</span>
+                  <input className="input" name="supplierName" autoComplete="organization" value={supplierName} onChange={(event) => setSupplierName(event.target.value)} placeholder="Contoh: CV Sumber Jaya" disabled={readOnly} />
+                </label>
+                <div className="purchase-form-row">
+                  <label className="field">
+                    <span>Telepon supplier</span>
+                    <input className="input" name="supplierPhone" type="tel" autoComplete="tel" value={supplierPhone} onChange={(event) => setSupplierPhone(event.target.value)} placeholder="Opsional" disabled={readOnly} />
+                  </label>
+                  <label className="field">
+                    <span>Tanggal pesanan</span>
+                    <input className="input" name="orderDate" type="date" value={orderDate} onChange={(event) => setOrderDate(event.target.value)} disabled={readOnly} />
+                  </label>
+                </div>
+                <label className="field">
+                  <span>Alamat supplier</span>
+                  <textarea className="textarea" value={supplierAddress} onChange={(event) => setSupplierAddress(event.target.value)} placeholder="Opsional" rows={2} disabled={readOnly} />
+                </label>
+                <label className="field">
+                  <span>Catatan</span>
+                  <textarea className="textarea" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Contoh: Mohon dikirim sebelum akhir minggu" rows={2} disabled={readOnly} />
+                </label>
               </div>
             </div>
 
@@ -744,10 +867,10 @@ export default function PurchasesPage() {
                           <span className={`badge ${statusClass(order.status)}`}>{PURCHASE_STATUS_LABEL[order.status]}</span>
                         </td>
                         <td className="actions purchase-row-actions purchase-history-actions">
-                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => requestOpenOrder(order)} disabled={busyId === order.id} title="Buka daftar" aria-label="Buka daftar">
+                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => requestOpenOrder(order)} disabled={busyId === order.id} title="Buka daftar" aria-label={`Buka daftar ${order.number}`}>
                             <IconEdit size={14} />
                           </button>
-                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => void printSaved(order.id)} disabled={busyId === order.id} title="Cetak surat pesanan" aria-label="Cetak surat pesanan">
+                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => void printSaved(order.id)} disabled={busyId === order.id} title="Cetak surat pesanan" aria-label={`Cetak ulang surat pesanan ${order.number}`}>
                             <IconPrint size={14} />
                           </button>
                           {order.status === "DRAFT" ? (
@@ -785,6 +908,25 @@ export default function PurchasesPage() {
             <span>Nama barang</span>
             <input className="input" value={manualName} onChange={(event) => setManualName(event.target.value)} placeholder="Contoh: Oli mesin 1 liter" autoFocus data-modal-initial />
           </label>
+          {manualMatch ? (
+            <p className="purchase-match">
+              Nama ini sama dengan produk katalog <strong>{manualMatch.name}</strong> ({manualMatch.code}), jadi dicatat sebagai
+              produk itu. Stoknya bertambah saat pesanan diterima.
+            </p>
+          ) : manualDuplicate ? (
+            <p className="purchase-match">
+              Nama ini sudah ada di daftar. Jumlahnya digabung ke baris yang ada, bukan ditambah sebagai baris baru.
+            </p>
+          ) : manualSuggestions.length > 0 ? (
+            <div className="purchase-suggest">
+              <p className="purchase-suggest-label">Mungkin barang ini sudah ada di katalog:</p>
+              {manualSuggestions.map((product) => (
+                <button key={product.id} type="button" className="btn btn-soft btn-sm" onClick={() => applyCatalog(product)}>
+                  {product.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <div className="form-grid">
             <label className="field">
               <span>Jumlah</span>
@@ -795,7 +937,7 @@ export default function PurchasesPage() {
               <input className="input" inputMode="numeric" value={manualCost} onChange={(event) => setManualCost(digitsOnly(event.target.value).slice(0, 12))} placeholder="0" />
             </label>
           </div>
-          <p className="field-help">Barang manual tidak menambah stok produk saat barang datang. Tambahkan stok produk secara terpisah bila sudah masuk katalog.</p>
+          <p className="field-help">Barang manual tidak menambah stok produk saat barang datang. Begitu barangnya masuk katalog, pakai produknya supaya stok ikut bertambah.</p>
           {manualError ? <p className="error">{manualError}</p> : null}
           <div className="form-actions">
             <button type="button" className="btn btn-secondary" onClick={() => setManualOpen(false)}>Batal</button>

@@ -10,6 +10,7 @@ mod realtime;
 mod reports;
 mod sales;
 mod settings;
+mod stock;
 mod sync;
 
 use tauri::Manager;

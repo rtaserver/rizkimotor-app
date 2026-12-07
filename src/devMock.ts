@@ -62,11 +62,17 @@ const debts: any[] = [
   { id: 2, transactionId: 6, invoice: "INV-20261128-0012", customerId: 1, customerName: "Budi Santoso", customerPhone: "081234567890", amount: 150000, paid: 50000, status: "PARTIAL", dueDate: null, createdAt: "2026-11-28 16:20:00", transactionTotal: 200000, transactionPaid: 50000, items: [{ name: "Rantai + Gir Set Supra", code: "SPR-004", qty: 1, price: 150000, lineTotal: 150000 }] },
 ];
 
+// Cermin dari `MODULES` di src-tauri/src/auth.rs. Hanya ada di sini karena
+// dev mock menggantikan seluruh backend; build asli memakai kiriman server.
+const MENU_KEYS = ["dashboard", "kasir", "produk", "kategori", "barcode", "shopping", "transaksi", "laporan", "pelanggan", "utang", "pengguna", "pengaturan"];
+const menuFor = (role: string) =>
+  role === "owner" ? MENU_KEYS : role === "admin" ? MENU_KEYS.filter((key) => key !== "pengguna") : ["kasir", "transaksi"];
+
 const users: any[] = [
-  { id: 1, username: "rizki", name: "Rizki", role: "owner", active: true, avatar: null },
-  { id: 2, username: "dewi", name: "Dewi Lestari", role: "admin", active: true, avatar: null },
-  { id: 3, username: "andi", name: "Andi Saputra", role: "pegawai", active: true, avatar: null },
-  { id: 4, username: "joko", name: "Joko Widodo", role: "pegawai", active: false, avatar: null },
+  { id: 1, username: "rizki", name: "Rizki", role: "owner", active: true, avatar: null, modules: menuFor("owner") },
+  { id: 2, username: "dewi", name: "Dewi Lestari", role: "admin", active: true, avatar: null, modules: menuFor("admin") },
+  { id: 3, username: "andi", name: "Andi Saputra", role: "pegawai", active: true, avatar: null, modules: menuFor("pegawai") },
+  { id: 4, username: "joko", name: "Joko Widodo", role: "pegawai", active: false, avatar: null, modules: menuFor("pegawai") },
 ];
 
 const settings: any = {
@@ -195,7 +201,7 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
       return "-- mock schema";
     case "list_users": return users;
     case "create_user":
-      users.push({ id: nextId++, name: a.input.name, username: a.input.username, role: a.input.role, active: true });
+      users.push({ id: nextId++, name: a.input.name, username: a.input.username, role: a.input.role, active: true, modules: menuFor(a.input.role) });
       return users[users.length - 1];
     case "update_user": {
       const user = users.find((item) => item.id === a.id);

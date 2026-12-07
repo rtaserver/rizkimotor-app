@@ -25,44 +25,26 @@ import {
   type PaymentMethod,
   type Sale,
   type SaleDraft,
-  type SaleDraftItem,
 } from "../sales";
+import {
+  addManual as addManualLine,
+  addProduct as addProductLine,
+  changeManualPrice,
+  changeQty as changeQtyLine,
+  checkoutItems,
+  draftItems,
+  draftTitle,
+  restoreDraft,
+  totals,
+  unpricedManualCount as countUnpricedManual,
+  type CartEntry,
+} from "../cart";
 import { ConfirmDialog, ErrorState, Modal, digitsOnly, formatDateTime, useToast } from "../ui";
 import { humanError } from "../errors";
 import { ReceiptView } from "../Receipt";
 import { settingsApi, type Settings } from "../settings";
 
-type CartEntry = {
-  key: string;
-  productId: number | null;
-  code: string;
-  name: string;
-  price: number;
-  qty: number;
-  stock: number;
-  reseller: boolean;
-};
-
 type ManualForm = { name: string; price: string; qty: string };
-
-function draftTitle(entries: CartEntry[]) {
-  const first = entries[0]?.name ?? "Draft transaksi";
-  const base = first.length > 60 ? `${first.slice(0, 60)}…` : first;
-  const extra = entries.length - 1;
-  return extra > 0 ? `${base} +${extra} item` : base;
-}
-
-function draftItems(entries: CartEntry[]): SaleDraftItem[] {
-  return entries.map((entry) => ({
-    productId: entry.productId,
-    code: entry.code,
-    name: entry.name,
-    price: entry.price,
-    qty: entry.qty,
-    stock: entry.stock,
-    reseller: entry.reseller,
-  }));
-}
 
 export default function KasirPage() {
   const toast = useToast();
@@ -147,12 +129,8 @@ export default function KasirPage() {
     });
   }, [products, search, category]);
 
-  const subtotal = cart.reduce((sum, entry) => sum + entry.price * entry.qty, 0);
-  const discountValue = Math.min(Math.max(Number(discount) || 0, 0), subtotal);
-  const total = subtotal - discountValue;
-  const unpricedManualCount = cart.filter(
-    (entry) => entry.productId === null && entry.price <= 0,
-  ).length;
+  const { subtotal, discount: discountValue, total } = totals(cart, discount);
+  const unpricedManualCount = countUnpricedManual(cart);
 
   useEffect(() => {
     if (!mobileCartOpen) return;
@@ -164,82 +142,39 @@ export default function KasirPage() {
   }, [mobileCartOpen]);
 
   const addProduct = (product: CashierProduct, reseller: boolean) => {
-    if (product.stock <= 0) {
-      toast("error", `Stok ${product.name} habis.`);
-      return;
-    }
-    if (reseller && product.resellerPrice == null) return;
-    const price = reseller ? (product.resellerPrice as number) : product.sellPrice;
-    const key = `p-${product.id}`;
+    const preview = addProductLine(cart, product, reseller);
+    if (preview.kind === "ignored") return;
+    if (preview.kind === "rejected") toast("error", preview.message);
+    // Keputusan dari render ini untuk pesan, penulisan dari state terbaru agar
+    // pemindaian beruntun tidak saling menimpa.
     setCart((current) => {
-      const existing = current.find((entry) => entry.key === key);
-      if (existing) {
-        if (existing.price !== price) {
-          toast("error", "Produk ini sudah ada di keranjang dengan harga lain. Hapus dulu untuk mengganti harga.");
-          return current;
-        }
-        if (existing.qty >= product.stock) {
-          toast("error", `Stok ${product.name} hanya ${product.stock}.`);
-          return current;
-        }
-        return current.map((entry) =>
-          entry.key === key ? { ...entry, qty: entry.qty + 1 } : entry,
-        );
-      }
-      return [
-        ...current,
-        {
-          key,
-          productId: product.id,
-          code: product.code,
-          name: product.name,
-          price,
-          qty: 1,
-          stock: product.stock,
-          reseller,
-        },
-      ];
+      const outcome = addProductLine(current, product, reseller);
+      return outcome.kind === "changed" ? outcome.cart : current;
     });
     setSearch("");
     searchRef.current?.focus();
   };
 
   const changeQty = (key: string, delta: number) => {
-    setCart((current) =>
-      current
-        .map((entry) => {
-          if (entry.key !== key) return entry;
-          const next = entry.qty + delta;
-          if (next <= 0) return { ...entry, qty: 0 };
-          if (entry.productId !== null && next > entry.stock) {
-            toast("error", `Stok ${entry.name} hanya ${entry.stock}.`);
-            return entry;
-          }
-          return { ...entry, qty: next };
-        })
-        .filter((entry) => entry.qty > 0),
-    );
+    const preview = changeQtyLine(cart, key, delta);
+    if (preview.message) toast("error", preview.message);
+    setCart((current) => changeQtyLine(current, key, delta).cart);
   };
 
   const addManual = () => {
-    const name = manual.name.trim();
     const price = Number(digitsOnly(manual.price)) || 0;
     const qty = Number(digitsOnly(manual.qty)) || 0;
-    if (!name) return toast("error", "Nama item wajib diisi.");
-    if (qty <= 0) return toast("error", "Jumlah item harus lebih dari nol.");
-    setCart((current) => [
-      ...current,
-      {
-        key: `m-${Date.now()}`,
-        productId: null,
-        code: "-",
-        name,
-        price,
-        qty,
-        stock: Number.MAX_SAFE_INTEGER,
-        reseller: false,
-      },
-    ]);
+    const now = Date.now();
+    const input = { name: manual.name, price, qty };
+    const outcome = addManualLine(cart, input, now);
+    if (outcome.kind === "rejected") {
+      toast("error", outcome.message);
+      return;
+    }
+    setCart((current) => {
+      const next = addManualLine(current, input, now);
+      return next.kind === "changed" ? next.cart : current;
+    });
     setManual({ name: "", price: "", qty: "1" });
     setShowManual(false);
     if (price <= 0) {
@@ -249,11 +184,7 @@ export default function KasirPage() {
 
   const updateManualPrice = (key: string, raw: string) => {
     const price = Number(digitsOnly(raw)) || 0;
-    setCart((current) =>
-      current.map((entry) =>
-        entry.key === key && entry.productId === null ? { ...entry, price } : entry,
-      ),
-    );
+    setCart((current) => changeManualPrice(current, key, price));
   };
 
   function openSaveDraft() {
@@ -307,46 +238,15 @@ export default function KasirPage() {
         // Tetap lanjutkan dengan daftar produk yang sudah ada.
       }
 
-      const missing: string[] = [];
-      const lowStock: string[] = [];
-      let repriced = false;
-      const restored: CartEntry[] = draft.items.map((item, index) => {
-        if (item.productId === null) {
-          return {
-            ...item,
-            key: `m-${Date.now()}-${index}`,
-            stock: Number.MAX_SAFE_INTEGER,
-          };
-        }
-        const product = latest.find((entry) => entry.id === item.productId);
-        if (!product) {
-          missing.push(item.name);
-          return {
-            ...item,
-            key: `p-${item.productId}`,
-            stock: 0,
-          };
-        }
-        const useReseller = item.reseller && product.resellerPrice !== null;
-        const price = useReseller ? (product.resellerPrice as number) : product.sellPrice;
-        if (price !== item.price || useReseller !== item.reseller) repriced = true;
-        if (product.stock < item.qty) lowStock.push(product.name);
-        return {
-          ...item,
-          key: `p-${product.id}`,
-          code: product.code,
-          name: product.name,
-          price,
-          stock: product.stock,
-          reseller: useReseller,
-        };
-      });
+      const {
+        cart: restored,
+        missing,
+        lowStock,
+        repriced,
+      } = restoreDraft(draft.items, latest, Date.now());
 
       await salesApi.deleteDraft(draft.id);
-      const restoredSubtotal = restored.reduce(
-        (sum, entry) => sum + entry.price * entry.qty,
-        0,
-      );
+      const { subtotal: restoredSubtotal } = totals(restored, 0);
       setCart(restored);
       setDiscount(String(Math.min(draft.discount, restoredSubtotal)));
       setShowDrafts(false);
@@ -461,11 +361,7 @@ export default function KasirPage() {
     setSubmitting(true);
     try {
       const sale = await salesApi.checkout({
-        items: cart.map((entry) =>
-          entry.productId !== null
-            ? { productId: entry.productId, qty: entry.qty, price: entry.price }
-            : { name: entry.name, code: entry.code, qty: entry.qty, price: entry.price },
-        ),
+        items: checkoutItems(cart),
         discount: discountValue,
         paid: payload.amount,
         method: payload.method,

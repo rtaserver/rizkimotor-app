@@ -41,7 +41,7 @@ const NAV_GROUP: Record<ModuleKey, string> = {
 const NAV_GROUP_ORDER = ["Utama", "Penjualan", "Pembelian", "Katalog", "Sistem"];
 
 export default function Dashboard({ user, onLogout, onUserChange }: Props) {
-  const modules = modulesFor(user.role);
+  const modules = modulesFor(user);
   const [active, setActive] = useState<ModuleKey>(modules[0].key);
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);

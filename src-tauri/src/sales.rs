@@ -1,12 +1,10 @@
-use crate::auth::{AppState, AuthUser, Role, require_role};
+use crate::auth::{AppState, AuthUser, Role, ALL, MANAGERS, require_role};
 use crate::printer::{self, Receipt, ReceiptItem};
 use crate::settings;
+use crate::stock;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
-
-const ALL: &[Role] = &[Role::Owner, Role::Admin, Role::Pegawai];
-const MANAGERS: &[Role] = &[Role::Owner, Role::Admin];
 
 pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
@@ -531,38 +529,21 @@ fn create_sale_with_device(
         .map_err(|e| e.to_string())?;
 
         if item.product_id > 0 {
-            let changed = tx
-                .execute(
-                    "UPDATE products SET stock = stock - ?1, updated_at = datetime('now', 'localtime')
-                     WHERE id = ?2 AND stock >= ?1",
-                    params![item.qty, item.product_id],
-                )
-                .map_err(|e| e.to_string())?;
-            if changed == 0 {
-                return Err(format!(
-                    "Stok {} berubah saat transaksi. Silakan ulangi.",
-                    item.name
-                ));
-            }
-            let stock_after: i64 = tx
-                .query_row(
-                    "SELECT stock FROM products WHERE id = ?1",
-                    params![item.product_id],
-                    |r| r.get(0),
-                )
-                .map_err(|e| e.to_string())?;
-            tx.execute(
-                "INSERT INTO stock_movements (product_id, change, stock_after, note, user_name)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![
-                    item.product_id,
-                    -item.qty,
-                    stock_after,
-                    format!("Penjualan {invoice}"),
-                    user.name
-                ],
+            stock::apply(
+                &tx,
+                item.product_id,
+                -item.qty,
+                &format!("Penjualan {invoice}"),
+                &user.name,
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(|err| match err {
+                // Sudah divalidasi di atas, jadi kegagalan di sini berarti stok
+                // berubah di antara pembacaan dan penulisan.
+                stock::StockError::Insufficient { .. } => {
+                    format!("Stok {} berubah saat transaksi. Silakan ulangi.", item.name)
+                }
+                other => other.message(&item.name),
+            })?;
         }
     }
 
@@ -1093,6 +1074,7 @@ mod tests {
             role: Role::Pegawai,
             active: true,
             avatar: None,
+            modules: crate::auth::modules_for(Role::Pegawai),
         }
     }
 

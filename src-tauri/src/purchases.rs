@@ -1,10 +1,10 @@
-use crate::auth::{AppState, Role, require_role};
+use crate::auth::{AppState, MANAGERS, require_role};
+use crate::stock;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use tauri::State;
 
-const MANAGERS: &[Role] = &[Role::Owner, Role::Admin];
 const MAX_LINES: usize = 500;
 
 pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
@@ -484,36 +484,14 @@ fn receive(conn: &mut Connection, id: i64, user_name: &str) -> Result<PurchaseOr
         let Some(product_id) = item.product_id else {
             continue;
         };
-        let changed = tx
-            .execute(
-                "UPDATE products
-                 SET stock = stock + ?1, updated_at = datetime('now', 'localtime')
-                 WHERE id = ?2",
-                params![item.qty, product_id],
-            )
-            .map_err(|e| e.to_string())?;
-        if changed == 0 {
-            return Err(format!("Produk {} tidak ditemukan.", item.name));
-        }
-        let stock_after: i64 = tx
-            .query_row(
-                "SELECT stock FROM products WHERE id = ?1",
-                params![product_id],
-                |row| row.get(0),
-            )
-            .map_err(|e| e.to_string())?;
-        tx.execute(
-            "INSERT INTO stock_movements (product_id, change, stock_after, note, user_name)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                product_id,
-                item.qty,
-                stock_after,
-                format!("Barang datang dari pesanan {number}"),
-                user_name
-            ],
+        stock::apply(
+            &tx,
+            product_id,
+            item.qty,
+            &format!("Barang datang dari pesanan {number}"),
+            user_name,
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(|err| err.message(&item.name))?;
     }
 
     tx.execute(

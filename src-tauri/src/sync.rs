@@ -1,5 +1,6 @@
 use crate::auth::AppState;
 use crate::database::DatabaseConfig;
+use crate::stock;
 use chrono::Local;
 use reqwest::blocking::Client;
 use rusqlite::types::ValueRef;
@@ -374,6 +375,22 @@ pub fn reset_remote_state(conn: &Connection, store_id: &str) -> Result<(), Strin
     Ok(())
 }
 
+/// Menyiapkan basis data untuk ikut sinkronisasi.
+///
+/// Urutannya penting dan hanya diketahui di sini: skema sinkronisasi, trigger
+/// outbox dan baseline stok, lalu snapshot awal bila mode online. Sebelumnya
+/// urutan ini disalin di dua tempat yang berbeda, sehingga mudah bergeser.
+pub fn bootstrap(conn: &mut Connection, cfg: &DatabaseConfig) -> Result<(), String> {
+    init_schema(conn).map_err(|e| e.to_string())?;
+    prepare(conn, cfg)?;
+    // Jika aplikasi berhenti sebelum snapshot pertama selesai, ulangi snapshot
+    // sebelum thread sinkronisasi mengirim outbox secara bertahap.
+    if cfg.is_online() {
+        seed_snapshot(conn, cfg)?;
+    }
+    Ok(())
+}
+
 /// Memasang trigger outbox, menyiapkan ID global per perangkat, dan
 /// menghitung baseline stok lama sekali saja.
 pub fn prepare(conn: &Connection, cfg: &DatabaseConfig) -> Result<(), String> {
@@ -440,11 +457,7 @@ pub fn prepare(conn: &Connection, cfg: &DatabaseConfig) -> Result<(), String> {
             [],
         )
         .map_err(|e| e.to_string())?;
-        let result = conn.execute(
-            "UPDATE products SET stock_base = stock - COALESCE(
-                (SELECT SUM(change) FROM stock_movements WHERE product_id = products.id), 0)",
-            [],
-        );
+        let result = stock::derive_bases(conn);
         conn.execute(
             "UPDATE sync_meta SET value = '0' WHERE key = 'applying'",
             [],
@@ -842,12 +855,7 @@ fn apply_events_with_mode(
         .map_err(|e| e.to_string())?;
         let result = (|| {
             for product_id in stock_products {
-                conn.execute(
-                    "UPDATE products SET stock = MAX(0, stock_base + COALESCE(
-                        (SELECT SUM(change) FROM stock_movements WHERE product_id = ?1), 0)) WHERE id = ?1",
-                    params![product_id],
-                )
-                .map_err(|e| e.to_string())?;
+                stock::recompute(conn, product_id).map_err(|e| e.to_string())?;
             }
             Ok::<(), String>(())
         })();
@@ -1165,6 +1173,71 @@ mod tests {
             configured: true,
             joined: false,
         }
+    }
+
+    fn bare_connection() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::auth::init_schema(&conn).unwrap();
+        crate::products::init_schema(&conn).unwrap();
+        crate::settings::init_schema(&conn).unwrap();
+        crate::customers::init_schema(&conn).unwrap();
+        crate::sales::init_schema(&conn).unwrap();
+        crate::debts::init_schema(&conn).unwrap();
+        crate::purchases::init_schema(&conn).unwrap();
+        conn
+    }
+
+    #[test]
+    fn bootstrap_creates_schema_and_seeds_once() {
+        // Skema sinkronisasi belum ada: bootstrap harus membuatnya sendiri.
+        let mut conn = bare_connection();
+        let cfg = config();
+        conn.execute("INSERT INTO products (code, name) VALUES ('P-1', 'Oli')", [])
+            .unwrap();
+
+        bootstrap(&mut conn, &cfg).unwrap();
+        let after_first: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sync_outbox", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(after_first, 1);
+
+        bootstrap(&mut conn, &cfg).unwrap();
+        let after_second: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sync_outbox", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(after_second, 1, "snapshot tidak boleh terkirim dua kali");
+
+        let initialized: String = conn
+            .query_row(
+                "SELECT value FROM sync_meta WHERE key = 'stock_base_initialized'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(initialized, "1");
+    }
+
+    #[test]
+    fn local_bootstrap_leaves_no_snapshot() {
+        let mut conn = bare_connection();
+        let mut cfg = config();
+        cfg.mode = "local".into();
+        cfg.store_id = String::new();
+
+        bootstrap(&mut conn, &cfg).unwrap();
+
+        let outbox: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sync_outbox", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(outbox, 0);
+        let snapshots: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sync_meta WHERE key LIKE 'snapshot:%'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(snapshots, 0);
     }
 
     #[test]

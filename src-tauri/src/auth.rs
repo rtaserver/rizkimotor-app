@@ -37,6 +37,39 @@ impl Role {
     }
 }
 
+/// Kebijakan peran bersama seluruh perintah. Didefinisikan sekali di sini
+/// agar "manajer" dan "semua peran" tidak berbeda antar modul.
+pub(crate) const OWNER: &[Role] = &[Role::Owner];
+pub(crate) const MANAGERS: &[Role] = &[Role::Owner, Role::Admin];
+pub(crate) const ALL: &[Role] = &[Role::Owner, Role::Admin, Role::Pegawai];
+
+/// Satu-satunya sumber kebijakan menu: modul apa yang boleh dibuka tiap peran.
+/// Klien tidak menyimpan daftar peran sendiri — ia merender kunci yang dikirim
+/// di `AuthUser::modules`, jadi menu tidak mungkin berbeda dari penjaganya.
+pub(crate) const MODULES: &[(&str, &[Role])] = &[
+    ("dashboard", MANAGERS),
+    ("kasir", ALL),
+    ("produk", MANAGERS),
+    ("kategori", MANAGERS),
+    ("barcode", MANAGERS),
+    ("shopping", MANAGERS),
+    ("transaksi", ALL),
+    ("laporan", MANAGERS),
+    ("pelanggan", MANAGERS),
+    ("utang", MANAGERS),
+    ("pengguna", OWNER),
+    ("pengaturan", MANAGERS),
+];
+
+/// Modul yang boleh dibuka sebuah peran, dalam urutan menu.
+pub fn modules_for(role: Role) -> Vec<String> {
+    MODULES
+        .iter()
+        .filter(|(_, roles)| roles.contains(&role))
+        .map(|(key, _)| (*key).to_string())
+        .collect()
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthUser {
@@ -47,6 +80,9 @@ pub struct AuthUser {
     pub active: bool,
     /// Foto profil sebagai data URL (JPEG/PNG base64). Kosong berarti inisial.
     pub avatar: Option<String>,
+    /// Kunci modul yang boleh dibuka peran ini. Selalu diturunkan dari
+    /// `MODULES`, tidak pernah disimpan, supaya tidak bisa basi.
+    pub modules: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -116,13 +152,7 @@ impl AppState {
             conn.query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |row| row.get(0))?;
         let config_path = dir.join("database.json");
         let config = crate::database::load_or_create(&config_path, has_users)?;
-        crate::sync::init_schema(&conn)?;
-        crate::sync::prepare(&conn, &config).map_err(std::io::Error::other)?;
-        // Jika aplikasi berhenti sebelum snapshot pertama selesai, ulangi snapshot
-        // sebelum thread sinkronisasi mengirim outbox secara bertahap.
-        if config.is_online() {
-            crate::sync::seed_snapshot(&mut conn, &config).map_err(std::io::Error::other)?;
-        }
+        crate::sync::bootstrap(&mut conn, &config).map_err(std::io::Error::other)?;
         let mut sync_status = crate::sync::SyncStatus::default();
         if config.is_online() {
             // Mode online belum tentu sudah menyelesaikan putaran pertama.
@@ -223,14 +253,16 @@ fn validate_input(name: &str, username: &str, password: &str) -> Result<(), Stri
 }
 
 fn row_to_user(row: &rusqlite::Row) -> rusqlite::Result<AuthUser> {
-    let role: String = row.get(3)?;
+    let stored: String = row.get(3)?;
+    let role = Role::from_db(&stored).unwrap_or(Role::Pegawai);
     Ok(AuthUser {
         id: row.get(0)?,
         username: row.get(1)?,
         name: row.get(2)?,
-        role: Role::from_db(&role).unwrap_or(Role::Pegawai),
+        role,
         active: row.get::<_, i64>(4)? != 0,
         avatar: row.get(5)?,
+        modules: modules_for(role),
     })
 }
 
@@ -260,27 +292,61 @@ fn insert_user(conn: &Connection, input: &NewUser) -> Result<AuthUser, String> {
         role: input.role,
         active: true,
         avatar: None,
+        modules: modules_for(input.role),
     })
+}
+
+/// Alasan sebuah sesi ditolak.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Denied {
+    Unavailable,
+    NoSession,
+    Forbidden,
+}
+
+impl Denied {
+    fn message(self) -> &'static str {
+        match self {
+            Denied::Unavailable => "Sesi tidak tersedia.",
+            Denied::NoSession => "Silakan login terlebih dahulu.",
+            Denied::Forbidden => "Anda tidak memiliki akses ke fitur ini.",
+        }
+    }
+}
+
+/// Keputusan murni: boleh atau tidak, tanpa menyentuh state aplikasi.
+fn decide<'a>(session: Option<&'a AuthUser>, allowed: &[Role]) -> Result<&'a AuthUser, Denied> {
+    match session {
+        Some(user) if allowed.contains(&user.role) => Ok(user),
+        Some(_) => Err(Denied::Forbidden),
+        None => Err(Denied::NoSession),
+    }
+}
+
+fn locked_session<'a>(
+    state: &'a State<AppState>,
+) -> Result<std::sync::MutexGuard<'a, Option<AuthUser>>, String> {
+    state
+        .session
+        .lock()
+        .map_err(|_| Denied::Unavailable.message().to_string())
 }
 
 /// Mengembalikan user yang sedang login jika role-nya termasuk `allowed`.
 pub(crate) fn require_role(state: &State<AppState>, allowed: &[Role]) -> Result<AuthUser, String> {
-    let session = state.session.lock().map_err(|_| "Sesi tidak tersedia.")?;
-    match session.as_ref() {
-        Some(user) if allowed.contains(&user.role) => Ok(user.clone()),
-        Some(_) => Err("Anda tidak memiliki akses ke fitur ini.".into()),
-        None => Err("Silakan login terlebih dahulu.".into()),
-    }
+    let session = locked_session(state)?;
+    decide(session.as_ref(), allowed)
+        .map(|user| user.clone())
+        .map_err(|denied| denied.message().to_string())
 }
 
 fn require_owner(state: &State<AppState>) -> Result<AuthUser, String> {
-    require_role(state, &[Role::Owner]).map_err(|e| {
-        if e.starts_with("Anda") {
-            "Hanya Owner yang dapat melakukan aksi ini.".into()
-        } else {
-            e
-        }
-    })
+    let session = locked_session(state)?;
+    match decide(session.as_ref(), OWNER) {
+        Ok(user) => Ok(user.clone()),
+        Err(Denied::NoSession) => Err(Denied::NoSession.message().to_string()),
+        Err(_) => Err("Hanya Owner yang dapat melakukan aksi ini.".into()),
+    }
 }
 
 #[tauri::command]
@@ -470,7 +536,7 @@ pub fn login(
 /// Menyimpan atau menghapus foto profil pengguna yang sedang login.
 #[tauri::command]
 pub fn update_my_avatar(state: State<AppState>, avatar: Option<String>) -> Result<AuthUser, String> {
-    let me = require_role(&state, &[Role::Owner, Role::Admin, Role::Pegawai])?;
+    let me = require_role(&state, ALL)?;
     let avatar = match avatar {
         Some(data) => {
             let data = data.trim().to_string();
@@ -630,7 +696,7 @@ pub fn change_my_password(
     old_password: String,
     new_password: String,
 ) -> Result<(), String> {
-    let me = require_role(&state, &[Role::Owner, Role::Admin, Role::Pegawai])?;
+    let me = require_role(&state, ALL)?;
     if new_password.chars().count() < 6 {
         return Err("Password baru minimal 6 karakter.".into());
     }
@@ -728,5 +794,81 @@ mod tests {
             assert_eq!(Role::from_db(role.as_db()), Some(role));
         }
         assert_eq!(Role::from_db("kasir"), None);
+    }
+
+    fn user_of(role: Role) -> AuthUser {
+        AuthUser {
+            id: 1,
+            username: "u".into(),
+            name: "U".into(),
+            role,
+            active: true,
+            avatar: None,
+            modules: modules_for(role),
+        }
+    }
+
+
+    #[test]
+    fn module_keys_are_unique_and_ordered() {
+        let mut seen = std::collections::HashSet::new();
+        for (key, _) in MODULES {
+            assert!(seen.insert(*key), "modul {key} muncul dua kali");
+        }
+        assert_eq!(MODULES.len(), 12);
+    }
+
+    #[test]
+    fn every_role_gets_the_menu_its_guards_allow() {
+        assert_eq!(modules_for(Role::Pegawai), vec!["kasir", "transaksi"]);
+        assert_eq!(
+            modules_for(Role::Admin),
+            vec![
+                "dashboard",
+                "kasir",
+                "produk",
+                "kategori",
+                "barcode",
+                "shopping",
+                "transaksi",
+                "laporan",
+                "pelanggan",
+                "utang",
+                "pengaturan",
+            ]
+        );
+        let owner = modules_for(Role::Owner);
+        assert_eq!(owner.len(), MODULES.len());
+        assert!(owner.contains(&"pengguna".to_string()));
+    }
+
+    #[test]
+    fn decide_requires_a_session() {
+        assert_eq!(decide(None, ALL).unwrap_err(), Denied::NoSession);
+    }
+
+    #[test]
+    fn decide_rejects_a_role_outside_the_policy() {
+        let kasir = user_of(Role::Pegawai);
+        assert_eq!(decide(Some(&kasir), MANAGERS).unwrap_err(), Denied::Forbidden);
+        assert_eq!(decide(Some(&kasir), ALL).unwrap().role, Role::Pegawai);
+    }
+
+    #[test]
+    fn decide_lets_managers_through_but_not_owner_only_rules() {
+        let admin = user_of(Role::Admin);
+        assert!(decide(Some(&admin), MANAGERS).is_ok());
+        assert_eq!(decide(Some(&admin), OWNER).unwrap_err(), Denied::Forbidden);
+
+        let owner = user_of(Role::Owner);
+        assert!(decide(Some(&owner), OWNER).is_ok());
+    }
+
+    #[test]
+    fn policies_nest_owner_within_managers_within_all() {
+        assert_eq!(OWNER, &[Role::Owner]);
+        assert_eq!(MANAGERS, &[Role::Owner, Role::Admin]);
+        assert!(MANAGERS.iter().all(|role| ALL.contains(role)));
+        assert!(OWNER.iter().all(|role| MANAGERS.contains(role)));
     }
 }

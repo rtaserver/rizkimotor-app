@@ -10,6 +10,8 @@ export type AuthUser = {
   active: boolean;
   /** Foto profil sebagai data URL. Kosong berarti memakai inisial. */
   avatar?: string | null;
+  /** Kunci modul yang boleh dibuka, dihitung server dari kebijakan peran. */
+  modules: string[];
 };
 
 export type AuthStatus = {
@@ -56,7 +58,6 @@ export type Module = {
   key: ModuleKey;
   label: string;
   icon: IconName;
-  roles: Role[];
 };
 
 export type IconName =
@@ -73,23 +74,27 @@ export type IconName =
   | "chart"
   | "settings";
 
-// Hak akses per modul. Ubah daftar role di sini untuk mengatur menu tiap role.
+// Tampilan menu. Peran yang boleh membuka tiap modul TIDAK ada di sini:
+// server mengirim daftar kuncinya di `AuthUser.modules`, jadi menu selalu
+// sama dengan penjaga perintah di `src-tauri/src/auth.rs`.
 export const MODULES: Module[] = [
-  { key: "dashboard", label: "Dashboard", icon: "dashboard", roles: ["owner", "admin"] },
-  { key: "kasir", label: "POS / Kasir", icon: "cart", roles: ["owner", "admin", "pegawai"] },
-  { key: "produk", label: "Produk", icon: "package", roles: ["owner", "admin"] },
-  { key: "kategori", label: "Kategori", icon: "tag", roles: ["owner", "admin"] },
-  { key: "barcode", label: "Cetak Barcode", icon: "barcode", roles: ["owner", "admin"] },
-  { key: "shopping", label: "Daftar Belanja", icon: "shopping", roles: ["owner", "admin"] },
-  { key: "transaksi", label: "Transaksi", icon: "receipt", roles: ["owner", "admin", "pegawai"] },
-  { key: "laporan", label: "Laporan", icon: "chart", roles: ["owner", "admin"] },
-  { key: "pelanggan", label: "Pelanggan", icon: "customer", roles: ["owner", "admin"] },
-  { key: "utang", label: "Utang Piutang", icon: "wallet", roles: ["owner", "admin"] },
-  { key: "pengguna", label: "Pengguna", icon: "users", roles: ["owner"] },
-  { key: "pengaturan", label: "Pengaturan", icon: "settings", roles: ["owner", "admin"] },
+  { key: "dashboard", label: "Dashboard", icon: "dashboard" },
+  { key: "kasir", label: "POS / Kasir", icon: "cart" },
+  { key: "produk", label: "Produk", icon: "package" },
+  { key: "kategori", label: "Kategori", icon: "tag" },
+  { key: "barcode", label: "Cetak Barcode", icon: "barcode" },
+  { key: "shopping", label: "Daftar Belanja", icon: "shopping" },
+  { key: "transaksi", label: "Transaksi", icon: "receipt" },
+  { key: "laporan", label: "Laporan", icon: "chart" },
+  { key: "pelanggan", label: "Pelanggan", icon: "customer" },
+  { key: "utang", label: "Utang Piutang", icon: "wallet" },
+  { key: "pengguna", label: "Pengguna", icon: "users" },
+  { key: "pengaturan", label: "Pengaturan", icon: "settings" },
 ];
 
-export const modulesFor = (role: Role) => MODULES.filter((m) => m.roles.includes(role));
+/// Menu yang boleh dibuka pengguna ini, sesuai kebijakan server.
+export const modulesFor = (user: AuthUser) =>
+  MODULES.filter((module) => user.modules.includes(module.key));
 
 export const authApi = {
   status: () => invoke<AuthStatus>("auth_status"),

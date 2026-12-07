@@ -1,10 +1,8 @@
-use crate::auth::{require_role, AppState, Role};
+use crate::auth::{require_role, AppState, MANAGERS};
 use crate::printer::{self, Receipt, ReceiptDebt, ReceiptItem};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use tauri::{AppHandle, State};
-
-const ALL: &[Role] = &[Role::Owner, Role::Admin, Role::Pegawai];
 
 pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
@@ -155,7 +153,7 @@ pub fn list_debts(
     status: Option<String>,
     search: Option<String>,
 ) -> Result<Vec<Debt>, String> {
-    let user = require_role(&state, ALL)?;
+    require_role(&state, MANAGERS)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     let mut sql = format!("{DEBT_SELECT} WHERE 1 = 1");
     let mut args: Vec<String> = Vec::new();
@@ -172,10 +170,6 @@ pub fn list_debts(
         let pattern = format!("%{}%", query.trim());
         args.push(pattern.clone());
         args.push(pattern);
-    }
-    if user.role == Role::Pegawai {
-        sql.push_str(" AND s.cashier_id = ?");
-        args.push(user.id.to_string());
     }
     sql.push_str(" ORDER BY d.id DESC LIMIT 200");
 
@@ -197,7 +191,7 @@ pub fn list_debts(
 
 #[tauri::command]
 pub fn debt_summary(state: State<AppState>) -> Result<DebtSummary, String> {
-    require_role(&state, ALL)?;
+    require_role(&state, MANAGERS)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     let (outstanding, unpaid_count, partial_count, paid_count) = conn
         .query_row(
@@ -228,14 +222,14 @@ pub fn debt_summary(state: State<AppState>) -> Result<DebtSummary, String> {
 
 #[tauri::command]
 pub fn pay_debt(state: State<AppState>, id: i64, amount: i64) -> Result<Debt, String> {
-    require_role(&state, ALL)?;
+    require_role(&state, MANAGERS)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     pay_debt_row(&conn, id, amount)
 }
 
 #[tauri::command]
 pub async fn print_debt_receipt(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), String> {
-    require_role(&state, ALL)?;
+    require_role(&state, MANAGERS)?;
     // Database dikunci hanya saat membaca data, agar tidak tertahan selama mencetak.
     let (profile, bytes) = {
         let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;

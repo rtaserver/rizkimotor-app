@@ -1,10 +1,8 @@
-use crate::auth::{require_role, AppState, Role};
+use crate::auth::{require_role, AppState, ALL, MANAGERS};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
-const ALL: &[Role] = &[Role::Owner, Role::Admin, Role::Pegawai];
-const MANAGERS: &[Role] = &[Role::Owner, Role::Admin];
 const KEY: &str = "app";
 
 pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {

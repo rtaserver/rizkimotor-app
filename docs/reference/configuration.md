@@ -1,0 +1,119 @@
+# Reference
+
+Aplikasi ini tidak mengekspos antarmuka programatik. Reference mencakup **permukaan konfigurasi**: variabel lingkungan, berkas konfigurasi, pengaturan yang disimpan, dan objek database.
+
+Setiap entri menjelaskan apa yang diatur dan nilainya yang sah. Penjelasan mengapa ada di [Learn](../learn/README.md).
+
+## Variabel lingkungan Android
+
+Dibaca oleh `cargo` dan Gradle saat membangun APK, bukan oleh aplikasi yang berjalan.
+
+| Variabel | Isi |
+| --- | --- |
+| `ANDROID_HOME` | Folder Android SDK. Butuh platform `android-37.0` dan build-tools `36.0.0`. |
+| `NDK_HOME` | Folder NDK `28.2.13676358`. |
+| `JAVA_HOME` | JDK 17. |
+
+Target Rust `aarch64-linux-android` harus terpasang (`rustup target add aarch64-linux-android`). Tanpa ketiganya, `npm run tauri -- android build` berhenti di tahap Gradle.
+
+Learn: [membangun APK](../quick-start/android.md).
+
+## Variabel toolchain Windows
+
+Hanya dipakai bila kompilasi kode C pada dependensi native gagal untuk target Android di Windows. Arahkan ke binary di `toolchains/llvm/prebuilt/windows-x86_64/bin` dalam folder NDK.
+
+| Variabel | Nilai |
+| --- | --- |
+| `CC_aarch64_linux_android` | `clang.exe` |
+| `AR_aarch64_linux_android` | `llvm-ar.exe` |
+| `CFLAGS_aarch64_linux_android` | `--target=aarch64-linux-android24` |
+
+Ketiganya opsional. Pada mesin yang toolchain-nya sudah ditemukan otomatis, mengisinya tidak mengubah hasil build.
+
+Learn: [membangun APK](../quick-start/android.md).
+
+## database.json
+
+Berkas konfigurasi koneksi, dibuat otomatis di folder data aplikasi pada peluncuran pertama. Aplikasi menulisnya lewat halaman **Pengaturan > Database**; mengubahnya manual hanya aman saat aplikasi tertutup.
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `mode` | `"local"` atau `"supabase"` | Sumber data. `local` berarti SQLite saja. |
+| `supabaseUrl` | string | Project URL. Kosong pada mode lokal. |
+| `supabaseKey` | string | Publishable/anon key. Kosong pada mode lokal. |
+| `storeId` | string | UUID toko. Kunci akses data antar perangkat. |
+| `storeName` | string | Nama toko pada mode online. |
+| `deviceId` | string | Identitas perangkat ini. |
+| `deviceName` | string | Nama perangkat yang terlihat di perangkat lain. |
+| `deviceCode` | string | Kode pendek perangkat untuk nomor otomatis. |
+| `configured` | boolean | `true` setelah pemilihan database disimpan. |
+| `joined` | boolean | `true` bila perangkat bergabung ke toko yang sudah ada, bukan membuat toko baru. |
+
+`service_role`, `sb_secret_*`, dan JWT secret ditolak. Hanya publishable/anon key yang sah untuk field `supabaseKey`.
+
+Learn: [sinkronisasi](../learn/README.md#sinkronisasi).
+
+## Pengaturan printer
+
+Disimpan di tabel `settings` pada SQLite lokal sebagai satu nilai JSON dengan kunci `app`, dan diubah dari halaman **Pengaturan**. Ikut tersinkronisasi antar perangkat seperti data lain.
+
+| Field | Tipe | Arti |
+| --- | --- | --- |
+| `printerMode` | `"windows"`, `"network"`, atau `"bluetooth"` | Jalur pengiriman struk. Bawaan `windows` di desktop, `network` di Android. |
+| `printerName` | string | Nama printer spooler Windows. Dipakai mode `windows`. |
+| `printerIp` | string | Alamat printer jaringan. Dipakai mode `network`. |
+| `printerPort` | number | Port printer jaringan. Bawaan `9100`. |
+| `printerBluetoothAddress` | string | Alamat perangkat Bluetooth. Dipakai mode `bluetooth`. |
+| `printerBluetoothName` | string | Nama perangkat Bluetooth, untuk ditampilkan. |
+| `paperWidth` | `58` atau `80` | Lebar kertas dalam milimeter. |
+| `autoPrint` | boolean | Cetak otomatis setelah transaksi disimpan. |
+| `receiptLogo` | boolean | Cetak logo toko di atas struk. |
+| `storeName`, `storeAddress`, `storePhone` | string | Identitas toko pada struk dan surat pesanan. |
+| `receiptFooter` | string | Kalimat penutup struk. |
+
+Learn: [struk dan printer](../learn/README.md#struk-dan-printer).
+
+## Skema Supabase
+
+Dibuat dengan menjalankan [`supabase/schema.sql`](../../supabase/schema.sql) sekali di SQL Editor. Aman dijalankan ulang.
+
+- Tabel `rizkimotor_events`: `id` (primary key), `store_id`, `device_id`, `entity`, `row_id`, `op` (`upsert` atau `delete`), `payload` (jsonb), `created_at`, `server_at` (bawaan `now()`).
+- Batasan `store_id` harus UUID kanonik huruf kecil. Baris dengan bentuk lain ditolak.
+- Indeks `idx_rizkimotor_events_store_time` pada `(store_id, server_at, id)`.
+- RLS dipaksa aktif dengan policy `rizkimotor store access` untuk `anon` dan `authenticated`, memakai header `x-store-id` sebagai kapabilitas toko.
+- Trigger menulis notifikasi Broadcast ke channel `store:<id-toko>` setelah insert. Tabel sengaja tidak masuk publication `supabase_realtime`.
+- Grant hanya `select` dan `insert`. Tidak ada update atau delete event.
+
+Event yang lebih tua dari 90 hari boleh dipindahkan ke `rizkimotor_events_archive` dan dihapus dari tabel utama. Lakukan hanya saat semua perangkat sudah membacanya; lihat [membersihkan event lama](../../supabase/README.md#6-membersihkan-event-lama).
+
+Learn: [sinkronisasi](../learn/README.md#sinkronisasi).
+
+## rizkimotor.db
+
+Database SQLite berisi seluruh data toko. Tidak terhapus saat aplikasi diperbarui, tetapi terhapus saat aplikasi di-uninstall atau data aplikasinya dibersihkan.
+
+| Platform | Lokasi |
+| --- | --- |
+| Windows | `%APPDATA%\com.rizkimotor.app\rizkimotor.db` |
+| macOS | `~/Library/Application Support/com.rizkimotor.app/rizkimotor.db` |
+| Linux | `~/.local/share/com.rizkimotor.app/rizkimotor.db` |
+| Android | folder data privat aplikasi, tidak terlihat dari file manager |
+
+`database.json` berada di folder yang sama. Cadangkan kedua berkas secara berkala, terutama sebelum [mereset riwayat penjualan](../learn/README.md#utang-piutang).
+
+Laporan CSV disimpan di `Documents/Rizki Motor/Laporan` pada folder pengguna, dengan cadangan di `Laporan` dalam folder data aplikasi bila folder Dokumen tidak dapat ditulis.
+
+Learn: [laporan](../learn/README.md#laporan).
+
+## Skrip npm
+
+| Skrip | Menjalankan |
+| --- | --- |
+| `npm run dev` | Vite saja, tanpa shell Tauri. |
+| `npm run tauri:dev` | Aplikasi lengkap dengan hot reload. |
+| `npm run build` | Pemeriksaan tipe dan build frontend. |
+| `npm run test` | Vitest untuk modul TypeScript murni. |
+| `npm run tauri:build` | Installer untuk platform saat ini. |
+| `npm run tauri:key` | Membuat pasangan kunci pembaruan. |
+
+Learn: [pengujian](../guides/pengujian.md).

@@ -1,10 +1,7 @@
-use crate::auth::{require_role, AppState, Role};
+use crate::auth::{require_role, AppState, ALL, MANAGERS};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use tauri::State;
-
-const MANAGERS: &[Role] = &[Role::Owner, Role::Admin];
-const ALL: &[Role] = &[Role::Owner, Role::Admin, Role::Pegawai];
 
 pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
@@ -162,7 +159,7 @@ pub fn list_customers(state: State<AppState>, search: Option<String>) -> Result<
 
 #[tauri::command]
 pub fn create_customer(state: State<AppState>, input: CustomerInput) -> Result<Customer, String> {
-    require_role(&state, ALL)?;
+    require_role(&state, MANAGERS)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     insert_customer(&conn, &input)
 }
@@ -173,7 +170,7 @@ pub fn update_customer(
     id: i64,
     input: CustomerInput,
 ) -> Result<Customer, String> {
-    require_role(&state, ALL)?;
+    require_role(&state, MANAGERS)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     update_customer_row(&conn, id, &input)
 }

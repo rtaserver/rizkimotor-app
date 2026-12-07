@@ -1,9 +1,8 @@
-use crate::auth::{AppState, Role, require_role};
+use crate::auth::{AppState, ALL, MANAGERS, require_role};
+use crate::stock;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use tauri::State;
-
-const MANAGERS: &[Role] = &[Role::Owner, Role::Admin];
 
 pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
@@ -558,12 +557,7 @@ fn insert_product_with_suffix(
     .map_err(|e| map_db_error(e, "Kode produk sudah dipakai."))?;
     let id = tx.last_insert_rowid();
     if input.stock > 0 {
-        tx.execute(
-            "INSERT INTO stock_movements (product_id, change, stock_after, note, user_name)
-             VALUES (?1, ?2, ?2, 'Stok awal', ?3)",
-            params![id, input.stock, user_name],
-        )
-        .map_err(|e| e.to_string())?;
+        stock::record_opening(&tx, id, input.stock, user_name).map_err(|e| e.to_string())?;
     }
     tx.commit().map_err(|e| e.to_string())?;
     get_product(conn, id)
@@ -669,49 +663,14 @@ fn apply_stock_change(
     delta: i64,
     note: &str,
 ) -> Result<Product, String> {
-    if delta == 0 {
-        return Err("Jumlah perubahan tidak boleh nol.".into());
-    }
     let note = if note.trim().is_empty() {
         "Penyesuaian stok".to_string()
     } else {
         note.trim().to_string()
     };
     let tx = conn.transaction().map_err(|e| e.to_string())?;
-    let changed = tx
-        .execute(
-            "UPDATE products SET stock = stock + ?1, updated_at = datetime('now', 'localtime')
-             WHERE id = ?2 AND stock + ?1 >= 0",
-            params![delta, id],
-        )
-        .map_err(|e| e.to_string())?;
-    if changed == 0 {
-        let exists: bool = tx
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM products WHERE id = ?1)",
-                params![id],
-                |r| r.get(0),
-            )
-            .map_err(|e| e.to_string())?;
-        return Err(if exists {
-            "Stok tidak cukup untuk pengurangan ini.".into()
-        } else {
-            "Produk tidak ditemukan.".into()
-        });
-    }
-    let stock_after: i64 = tx
-        .query_row(
-            "SELECT stock FROM products WHERE id = ?1",
-            params![id],
-            |r| r.get(0),
-        )
-        .map_err(|e| e.to_string())?;
-    tx.execute(
-        "INSERT INTO stock_movements (product_id, change, stock_after, note, user_name)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![id, delta, stock_after, note, user_name],
-    )
-    .map_err(|e| e.to_string())?;
+    let name = get_product(&tx, id)?.name;
+    stock::apply(&tx, id, delta, &note, user_name).map_err(|e| e.message(&name))?;
     tx.commit().map_err(|e| e.to_string())?;
     get_product(conn, id)
 }
@@ -770,7 +729,7 @@ pub fn list_cashier_products(
     state: State<AppState>,
     search: String,
 ) -> Result<Vec<CashierProduct>, String> {
-    require_role(&state, &[Role::Owner, Role::Admin, Role::Pegawai])?;
+    require_role(&state, ALL)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     let pattern = format!("%{}%", search.trim());
     let mut stmt = conn

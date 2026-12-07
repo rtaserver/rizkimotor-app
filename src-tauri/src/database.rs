@@ -519,6 +519,15 @@ fn has_business_data(conn: &rusqlite::Connection) -> bool {
         })
 }
 
+/// Sinkronisasi hanya boleh berjalan satu per satu. Tolak permintaan baru
+/// selama putaran sebelumnya belum selesai.
+fn begin_sync(state: &AppState) -> Result<std::sync::MutexGuard<'_, ()>, String> {
+    state
+        .sync_lock
+        .try_lock()
+        .map_err(|_| "Sinkronisasi sedang berjalan. Coba lagi setelah selesai.".to_string())
+}
+
 #[tauri::command]
 pub fn database_save(
     state: State<AppState>,
@@ -597,10 +606,7 @@ pub fn database_save(
     cfg.normalize();
     // Tahan sync lock agar event proyek/store lama tidak masuk saat konfigurasi
     // sedang direset dan snapshot baru sedang dibuat.
-    let sync_guard = state
-        .sync_lock
-        .try_lock()
-        .map_err(|_| "Sinkronisasi sedang berjalan. Coba lagi setelah selesai.".to_string())?;
+    let sync_guard = begin_sync(&state)?;
     if cfg.is_online() && (project_changed || previous_store != cfg.store_id) {
         let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
         sync::reset_remote_state(&conn, &cfg.store_id)?;
@@ -615,10 +621,7 @@ pub fn database_save(
     }
     {
         let mut conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-        sync::prepare(&conn, &cfg)?;
-        if cfg.is_online() {
-            sync::seed_snapshot(&mut conn, &cfg)?;
-        }
+        sync::bootstrap(&mut conn, &cfg)?;
     }
     {
         let mut status = state
@@ -676,10 +679,7 @@ pub fn database_retry_failed(state: State<AppState>) -> Result<DatabaseStatus, S
     if !cfg.is_online() {
         return Err("Mode database masih lokal.".into());
     }
-    let sync_guard = state
-        .sync_lock
-        .try_lock()
-        .map_err(|_| "Sinkronisasi sedang berjalan. Coba lagi setelah selesai.".to_string())?;
+    let sync_guard = begin_sync(&state)?;
     {
         let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
         sync::retry_failed_events(&conn, &cfg)?;

@@ -373,11 +373,7 @@ export default function ProductsPage() {
                     <tr key={product.id}>
                       <td className="cell-primary">
                         <div className="product-name-cell">
-                          {product.image ? (
-                            <img className="thumb" src={product.image} alt="" />
-                          ) : (
-                            <div className="thumb thumb-empty"><IconImage size={16} /></div>
-                          )}
+                          {product.image ? <img className="thumb" src={product.image} alt="" /> : null}
                           <div style={{ minWidth: 0 }}>
                             <p className="name">{product.name}</p>
                             <p className="sub mono">{product.code}</p>
@@ -390,10 +386,10 @@ export default function ProductsPage() {
                       <td className="num nowrap" data-label="Reseller">
                         {product.resellerPrice != null ? formatRupiah(product.resellerPrice) : <span className="muted">-</span>}
                       </td>
-                      <td className="num nowrap" data-label="Stok">
+                      <td className="num nowrap" data-label="Stok" title={`Stok ${product.stock}, minimum ${product.minStock}`}>
                         <span className="stock-value">
                           <span className={`stock-pill stock-${level}`}>{product.stock}</span>
-                          <span className="stock-min">/ {product.minStock}</span>
+                          <span className="stock-min">/ min {product.minStock}</span>
                         </span>
                       </td>
                       <td data-label="Status">
@@ -409,16 +405,16 @@ export default function ProductsPage() {
                       </td>
                       <td className="actions">
                         <div className="row-actions">
-                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => openStock(product)} title="Sesuaikan stok" aria-label="Sesuaikan stok">
+                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => openStock(product)} title="Sesuaikan stok" aria-label={`Sesuaikan stok ${product.name}`}>
                             <IconPackage size={14} />
                           </button>
-                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => print(product)} title="Cetak barcode" aria-label="Cetak barcode">
+                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => print(product)} title="Cetak barcode" aria-label={`Cetak barcode ${product.name}`}>
                             <IconBarcode size={14} />
                           </button>
-                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => openEdit(product)} title="Edit" aria-label="Edit">
+                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => openEdit(product)} title="Edit" aria-label={`Edit ${product.name}`}>
                             <IconEdit size={14} />
                           </button>
-                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setDeleting(product)} title="Hapus" aria-label="Hapus" style={{ color: "var(--red)" }}>
+                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setDeleting(product)} title="Hapus" aria-label={`Hapus ${product.name}`} style={{ color: "var(--red)" }}>
                             <IconTrash size={14} />
                           </button>
                         </div>

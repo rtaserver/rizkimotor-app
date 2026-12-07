@@ -1,4 +1,4 @@
-use crate::auth::{AppState, Role, require_role};
+use crate::auth::{AppState, MANAGERS, OWNER, require_role};
 use rusqlite::{Connection, params};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -8,8 +8,6 @@ use std::path::Path;
 use std::process::Command;
 use tauri::State;
 
-const MANAGERS: &[Role] = &[Role::Owner, Role::Admin];
-const OWNER: &[Role] = &[Role::Owner];
 const ROW_LIMIT: i64 = 1000;
 
 #[derive(Serialize)]
