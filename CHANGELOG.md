@@ -5,6 +5,12 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-07
+
+### Diperbaiki
+
+- **Layar setup database tidak bisa digulir di Android.** Halaman pilih database, masuk, dan daftar akun memakai `min-height` tanpa tinggi tetap, sehingga di layar ponsel isi yang lebih tinggi dari layar (misalnya form Supabase) terpotong dan tidak bisa di-scroll. Layar tersebut kini menjadi kontainer gulir setinggi layar: isi pendek tetap di tengah, isi panjang bisa digulir sampai tombol terakhir.
+- Area konten utama diberi `min-height: 0`, `overscroll-behavior`, dan `-webkit-overflow-scrolling` agar daftar dan halaman tetap bisa digulir wajar di WebView Android tanpa “mentok” atau menyeret halaman di belakangnya.
 ## [0.8.1] - 2026-12-07
 
 ### Diperbaiki
