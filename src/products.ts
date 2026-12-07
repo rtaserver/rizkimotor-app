@@ -34,8 +34,10 @@ export type ProductInput = {
   description: string;
   image: string;
   categoryId: number | null;
-  costPrice: number;
-  sellPrice: number;
+  /// Kosong berarti "isi nanti" saat membuat produk, atau "pertahankan yang
+  /// lama" saat mengubah produk.
+  costPrice: number | null;
+  sellPrice: number | null;
   resellerPrice: number | null;
   stock: number;
   minStock: number;
@@ -64,6 +66,9 @@ export const productsApi = {
   updateProduct: (id: number, input: ProductInput) =>
     invoke<Product>("update_product", { id, input }),
   deleteProduct: (id: number) => invoke<void>("delete_product", { id }),
+  /// Menjadikan barang manual di daftar belanja sebagai produk baru.
+  createFromPurchase: (purchaseId: number, lineIds: number[] = []) =>
+    invoke<Product[]>("create_products_from_purchase", { input: { purchaseId, lineIds } }),
   adjustStock: (id: number, delta: number, note: string) =>
     invoke<Product>("adjust_stock", { id, delta, note }),
   listStockMovements: (productId: number) =>
@@ -79,6 +84,10 @@ const rupiah = new Intl.NumberFormat("id-ID", {
 export const formatRupiah = (value: number) => rupiah.format(value);
 
 export const formatNumber = (value: number) => new Intl.NumberFormat("id-ID").format(value);
+
+/// Harga yang belum diisi: produk baru boleh dicatat dari daftar belanja dan
+/// dilengkapi lewat Edit Produk.
+export const priceFilled = (value: number | null | undefined) => (value ?? 0) > 0;
 
 /// Label kategori lengkap, mis. "Sparepart › Rem".
 export const categoryLabel = (name: string, parentName: string | null) =>

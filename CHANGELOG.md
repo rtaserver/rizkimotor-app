@@ -5,6 +5,13 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-07
+
+### Ditambahkan
+
+- **Barang manual di Daftar Belanja langsung menjadi produk.** Barang yang diketik manual (belum ada di katalog) kini dibuatkan produknya saat daftar belanja disimpan, memakai kode otomatis `RM-xxxx` dan harga normal dari harga estimasi di daftar. Hasilnya muncul sebagai notifikasi, dan baris daftar belanja langsung memakai produk tersebut sehingga stoknya ikut bertambah saat barang datang. Data lainnya (harga jual, kategori, stok minimum) tinggal dilengkapi di halaman **Produk**. Perintah baru: `create_products_from_purchase`; baris daftar belanja kini membawa `id` agar produk bisa dibuat per baris.
+- **Harga normal dan harga jual normal boleh dikosongkan saat menambah produk**, lalu diisi kapan saja lewat **Edit Produk**. Form memberi catatan bahwa harga boleh diisi nanti, daftar produk menampilkan “Belum diisi”, dan label barcode tidak mencetak harga kosong. Saat mengedit, kolom harga yang dikosongkan berarti harga lama dipertahankan.
+
 ## [0.8.2] - 2026-12-07
 
 ### Diperbaiki

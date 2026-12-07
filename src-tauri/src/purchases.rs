@@ -41,6 +41,7 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PurchaseLine {
+    pub id: i64,
     pub product_id: Option<i64>,
     pub code: String,
     pub name: String,
@@ -353,19 +354,20 @@ fn save_with_suffix(
 fn load_lines(conn: &Connection, purchase_id: i64) -> Result<Vec<PurchaseLine>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT product_id, code, name, qty, cost_price, line_total
+            "SELECT id, product_id, code, name, qty, cost_price, line_total
              FROM purchase_order_items WHERE purchase_id = ?1 ORDER BY id",
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
         .query_map(params![purchase_id], |row| {
             Ok(PurchaseLine {
-                product_id: row.get(0)?,
-                code: row.get(1)?,
-                name: row.get(2)?,
-                qty: row.get(3)?,
-                cost_price: row.get(4)?,
-                line_total: row.get(5)?,
+                id: row.get(0)?,
+                product_id: row.get(1)?,
+                code: row.get(2)?,
+                name: row.get(3)?,
+                qty: row.get(4)?,
+                cost_price: row.get(5)?,
+                line_total: row.get(6)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -657,6 +659,8 @@ mod tests {
         assert_eq!(saved.items[0].code, "RM-0001");
         assert_eq!(saved.items[0].name, "Kampas Rem");
         assert_eq!(saved.items[0].line_total, 60_000);
+        assert_eq!(saved.items[1].product_id, None);
+        assert!(saved.items.iter().all(|item| item.id > 0));
 
         let updated = save(
             &mut conn,

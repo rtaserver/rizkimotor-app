@@ -52,6 +52,7 @@ pub fn run() {
             products::create_product,
             products::update_product,
             products::delete_product,
+            products::create_products_from_purchase,
             products::adjust_stock,
             products::list_stock_movements,
             products::list_cashier_products,

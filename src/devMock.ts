@@ -112,6 +112,7 @@ let purchaseOrders: any[] = [
   },
 ];
 let nextPurchaseId = 2;
+let nextLineId = 500;
 
 const purchaseSummary = (order: any) => ({
   id: order.id,
@@ -235,7 +236,7 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
         categoryId: a.input.categoryId,
         categoryName: category?.name ?? null, parentCategoryName: parent?.name ?? null,
         description: a.input.description ?? "", image: a.input.image ?? "",
-        costPrice: a.input.costPrice, sellPrice: a.input.sellPrice, resellerPrice: a.input.resellerPrice ?? null,
+        costPrice: a.input.costPrice ?? 0, sellPrice: a.input.sellPrice ?? 0, resellerPrice: a.input.resellerPrice ?? null,
         stock: a.input.stock, minStock: a.input.minStock ?? 0, active: true,
       };
       products.unshift(created);
@@ -245,7 +246,10 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
       const product = products.find((item) => item.id === a.id);
       if (!product) throw new Error("Produk tidak ditemukan.");
       const category = categories.find((item) => item.id === a.input.categoryId);
-      Object.assign(product, a.input, {
+      const input = { ...a.input };
+      if (input.costPrice == null) delete input.costPrice;
+      if (input.sellPrice == null) delete input.sellPrice;
+      Object.assign(product, input, {
         categoryName: category?.name ?? null,
         parentCategoryName: categories.find((item) => item.id === category?.parentId)?.name ?? null,
       });
@@ -284,6 +288,7 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
         const product = products.find((item) => item.id === line.productId);
         const costPrice = Number(line.costPrice ?? product?.costPrice ?? 0);
         return {
+          id: nextLineId++,
           productId: product?.id ?? null,
           code: product?.code ?? line.code ?? "",
           name: product?.name ?? line.name ?? "",
@@ -328,6 +333,35 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
       };
       purchaseOrders.unshift(order);
       return order;
+    }
+    case "create_products_from_purchase": {
+      const order = purchaseOrders.find((item) => item.id === a.input?.purchaseId);
+      if (!order) throw new Error("Daftar belanja tidak ditemukan.");
+      const lineIds: number[] = a.input?.lineIds ?? [];
+      const lines = order.items.filter(
+        (line: any) => line.productId === null && (lineIds.length === 0 || lineIds.includes(line.id)),
+      );
+      if (lines.length === 0) throw new Error("Daftar belanja ini tidak punya barang manual.");
+      const created = lines.map((line: any) => {
+        const existing = products.find((item) => item.name.toLowerCase() === line.name.toLowerCase());
+        if (existing) {
+          line.productId = existing.id;
+          line.code = existing.code;
+          return null;
+        }
+        const product = {
+          id: nextId++,
+          code: `RM-${String(products.length + 1).padStart(4, "0")}`,
+          name: line.name, secondName: "", categoryId: null, categoryName: null, parentCategoryName: null,
+          description: "", image: "", costPrice: line.costPrice, sellPrice: 0, resellerPrice: null,
+          stock: 0, minStock: 0, active: true,
+        };
+        products.unshift(product);
+        line.productId = product.id;
+        line.code = product.code;
+        return product;
+      }).filter(Boolean);
+      return created;
     }
     case "mark_purchase_ordered": {
       const order = purchaseOrders.find((item) => item.id === a.id);

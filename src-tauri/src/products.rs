@@ -140,8 +140,12 @@ pub struct ProductInput {
     #[serde(default)]
     pub image: String,
     pub category_id: Option<i64>,
-    pub cost_price: i64,
-    pub sell_price: i64,
+    /// Harga normal dan harga jual normal boleh dikosongkan saat produk baru
+    /// dicatat dari daftar belanja, lalu diisi lewat Edit Produk.
+    #[serde(default)]
+    pub cost_price: Option<i64>,
+    #[serde(default)]
+    pub sell_price: Option<i64>,
     #[serde(default)]
     pub reseller_price: Option<i64>,
     /// Stok awal, hanya dipakai saat membuat produk baru.
@@ -202,7 +206,7 @@ fn validate(input: &ProductInput) -> Result<(), String> {
     if input.name.trim().is_empty() {
         return Err("Nama produk wajib diisi.".into());
     }
-    if input.cost_price < 0 || input.sell_price < 0 {
+    if input.cost_price.is_some_and(|cost| cost < 0) || input.sell_price.is_some_and(|price| price < 0) {
         return Err("Harga tidak boleh negatif.".into());
     }
     if let Some(reseller) = input.reseller_price
@@ -546,8 +550,8 @@ fn insert_product_with_suffix(
             input.description.trim(),
             input.image.trim(),
             input.category_id,
-            input.cost_price,
-            input.sell_price,
+            input.cost_price.unwrap_or(0),
+            input.sell_price.unwrap_or(0),
             input.reseller_price,
             input.stock,
             input.min_stock,
@@ -561,6 +565,108 @@ fn insert_product_with_suffix(
     }
     tx.commit().map_err(|e| e.to_string())?;
     get_product(conn, id)
+}
+
+/// Menjadikan barang yang diketik manual di daftar belanja sebagai produk baru
+/// di katalog. Harga normal (harga beli) diisi dari harga di daftar belanja;
+/// harga jual masih kosong dan diisi lewat Edit Produk. Barang masuk dengan
+/// stok 0 supaya stoknya baru bertambah saat barang datang.
+#[tauri::command]
+pub fn create_products_from_purchase(
+    state: State<AppState>,
+    input: PurchaseProductsInput,
+) -> Result<Vec<Product>, String> {
+    let user = require_role(&state, MANAGERS)?;
+    let mut conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    insert_products_from_purchase(&mut conn, &user.name, input)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PurchaseProductsInput {
+    pub purchase_id: i64,
+    /// Hanya baris ini yang dibuatkan produk; kosong berarti semua barang manual.
+    #[serde(default)]
+    pub line_ids: Vec<i64>,
+}
+
+fn insert_products_from_purchase(
+    conn: &mut Connection,
+    user_name: &str,
+    input: PurchaseProductsInput,
+) -> Result<Vec<Product>, String> {
+    let mut lines = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT i.id, i.name, i.code, i.cost_price FROM purchase_order_items i
+                 WHERE i.purchase_id = ?1 AND i.product_id IS NULL ORDER BY i.id",
+            )
+            .map_err(|e| e.to_string())?;
+        stmt.query_map(params![input.purchase_id], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())?
+    };
+    if lines.is_empty() {
+        return Err("Daftar belanja ini tidak punya barang manual.".into());
+    }
+    if !input.line_ids.is_empty() {
+        lines.retain(|line| input.line_ids.contains(&line.0));
+    }
+
+    let mut created = Vec::with_capacity(lines.len());
+    for (line_id, name, code, cost_price) in lines {
+        // Kode buatan sendiri (mis. "MANUAL") dilepas agar dibuatkan RM-xxxx.
+        let existing: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM products WHERE name = ?1 COLLATE NOCASE OR code = ?2 COLLATE NOCASE",
+                params![name.trim(), code.trim()],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if let Some(product_id) = existing {
+            conn.execute(
+                "UPDATE purchase_order_items SET product_id = ?1 WHERE id = ?2",
+                params![product_id, line_id],
+            )
+            .map_err(|e| e.to_string())?;
+            continue;
+        }
+        let product = insert_product_with_suffix(
+            conn,
+            user_name,
+            ProductInput {
+                code: String::new(),
+                name: name.trim().to_string(),
+                second_name: String::new(),
+                description: String::new(),
+                image: String::new(),
+                category_id: None,
+                cost_price: Some(cost_price),
+                sell_price: None,
+                reseller_price: None,
+                stock: 0,
+                min_stock: 0,
+                active: true,
+            },
+            "",
+        )?;
+        conn.execute(
+            "UPDATE purchase_order_items SET product_id = ?1 WHERE id = ?2",
+            params![product.id, line_id],
+        )
+        .map_err(|e| e.to_string())?;
+        created.push(product);
+    }
+    Ok(created)
 }
 
 /// Menghapus produk yang tidak pernah dipakai transaksi. Selain itu, gunakan nonaktif.
@@ -610,8 +716,9 @@ pub fn update_product(
 
 fn update_product_row(conn: &Connection, id: i64, input: ProductInput) -> Result<Product, String> {
     let mut input = input;
+    let current = get_product(conn, id)?;
     if input.code.trim().is_empty() {
-        input.code = get_product(conn, id)?.code;
+        input.code = current.code.clone();
     }
     validate(&input)?;
     let changed = conn
@@ -628,8 +735,9 @@ fn update_product_row(conn: &Connection, id: i64, input: ProductInput) -> Result
                 input.description.trim(),
                 input.image.trim(),
                 input.category_id,
-                input.cost_price,
-                input.sell_price,
+                // Harga yang dikosongkan berarti "pertahankan harga lama".
+                input.cost_price.unwrap_or(current.cost_price),
+                input.sell_price.unwrap_or(current.sell_price),
                 input.reseller_price,
                 input.min_stock,
                 input.active as i64,
@@ -786,8 +894,8 @@ mod tests {
             description: String::new(),
             image: String::new(),
             category_id: None,
-            cost_price: 20_000,
-            sell_price: 35_000,
+            cost_price: Some(20_000),
+            sell_price: Some(35_000),
             reseller_price: None,
             stock,
             min_stock: 2,
@@ -835,7 +943,7 @@ mod tests {
             .unwrap();
         assert_eq!(dup, "Kode produk sudah dipakai.");
         let mut bad = input("KR-04", 0);
-        bad.sell_price = -1;
+        bad.sell_price = Some(-1);
         assert!(insert_product(&mut conn, "Owner", bad).is_err());
     }
 
@@ -900,6 +1008,94 @@ mod tests {
     }
 
     #[test]
+    fn manual_shopping_lines_become_products_with_prices_left_open() {
+        let mut conn = test_db();
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS purchase_orders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                number TEXT NOT NULL,
+                supplier_name TEXT NOT NULL DEFAULT '',
+                supplier_phone TEXT NOT NULL DEFAULT '',
+                supplier_address TEXT NOT NULL DEFAULT '',
+                order_date TEXT NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'DRAFT',
+                total INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+                received_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS purchase_order_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                purchase_id INTEGER NOT NULL REFERENCES purchase_orders(id),
+                product_id INTEGER REFERENCES products(id),
+                code TEXT NOT NULL DEFAULT '',
+                name TEXT NOT NULL,
+                qty INTEGER NOT NULL,
+                cost_price INTEGER NOT NULL DEFAULT 0,
+                line_total INTEGER NOT NULL DEFAULT 0
+            );
+            INSERT INTO purchase_orders (number, order_date) VALUES ('PO-1', '2026-12-07');
+            INSERT INTO purchase_order_items (purchase_id, product_id, code, name, qty, cost_price, line_total)
+            VALUES (1, NULL, 'MANUAL', 'Oli gardan', 2, 15000, 30000),
+                   (1, NULL, 'MANUAL', 'Minyak rem', 1, 20000, 20000);",
+        )
+        .unwrap();
+
+        let created = insert_products_from_purchase(
+            &mut conn,
+            "Owner",
+            PurchaseProductsInput {
+                purchase_id: 1,
+                line_ids: Vec::new(),
+            },
+        )
+        .unwrap();
+        assert_eq!(created.len(), 2);
+        assert_eq!(created[0].name, "Oli gardan");
+        assert_eq!(created[0].code, "RM-0001");
+        assert_eq!(created[0].cost_price, 15_000);
+        // Harga jual belum diisi; dilengkapi lewat Edit Produk.
+        assert_eq!(created[0].sell_price, 0);
+        assert_eq!(created[0].stock, 0);
+        assert_eq!(created[1].code, "RM-0002");
+
+        // Baris daftar belanja kini menunjuk produknya dan tidak dibuat ulang.
+        let linked: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM purchase_order_items WHERE product_id IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(linked, 2);
+        let second = insert_products_from_purchase(
+            &mut conn,
+            "Owner",
+            PurchaseProductsInput {
+                purchase_id: 1,
+                line_ids: Vec::new(),
+            },
+        )
+        .err()
+        .unwrap();
+        assert!(second.contains("tidak punya barang manual"));
+
+        // Produk yang belum ada harganya tetap bisa dipakai; Edit Produk mengisinya.
+        let mut lengkap = input("", 0);
+        lengkap.code = created[0].code.clone();
+        lengkap.name = created[0].name.clone();
+        lengkap.sell_price = None;
+        let hasil = update_product_row(&conn, created[0].id, lengkap).unwrap();
+        assert_eq!(hasil.sell_price, 0);
+        let mut harga = input("", 0);
+        harga.cost_price = Some(15_000);
+        harga.sell_price = Some(18_000);
+        let hasil = update_product_row(&conn, created[0].id, harga).unwrap();
+        assert_eq!(hasil.sell_price, 18_000);
+    }
+
+    #[test]
     fn empty_code_is_generated_with_rm_prefix() {
         let mut conn = test_db();
         let pertama = insert_product(&mut conn, "Owner", input("", 0)).unwrap();
@@ -942,10 +1138,13 @@ mod tests {
         let mut conn = test_db();
         let produk = insert_product(&mut conn, "Owner", input("KR-40", 0)).unwrap();
         let mut kosong = input("", 0);
-        kosong.sell_price = 40_000;
+        kosong.cost_price = None;
+        kosong.sell_price = Some(40_000);
         let hasil = update_product_row(&conn, produk.id, kosong).unwrap();
         assert_eq!(hasil.code, "KR-40");
         assert_eq!(hasil.sell_price, 40_000);
+        // Harga yang dikosongkan berarti "jangan ubah", bukan dikosongkan.
+        assert_eq!(hasil.cost_price, 20_000);
     }
 
     #[test]

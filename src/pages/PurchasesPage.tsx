@@ -400,6 +400,27 @@ export default function PurchasesPage() {
     })),
   });
 
+  /// Barang yang diketik manual di daftar belanja dibuatkan produknya, lalu
+  /// daftar dimuat ulang supaya barisnya memakai produk tersebut.
+  const promoteManualLines = async (saved: PurchaseOrder) => {
+    const manualIds = saved.items.filter((item) => item.productId === null).map((item) => item.id);
+    if (manualIds.length === 0) return null;
+    try {
+      const created = await purchaseApi.toProducts(saved.id, manualIds);
+      if (created.length > 0) {
+        toast(
+          "info",
+          `${created.length} barang manual ditambahkan ke Produk (${created.map((product) => product.code).join(", ")}). Lengkapi harga jualnya di halaman Produk.`,
+        );
+      }
+    } catch (err) {
+      toast("error", humanError(err));
+    }
+    const productRows = await productsApi.listProducts("").catch(() => null);
+    if (productRows) setProducts(productRows.filter((product) => product.active));
+    return productRows ?? [];
+  };
+
   const saveDraft = async (printAfter: boolean) => {
     if (editing?.status === "RECEIVED") {
       if (printAfter) printPurchaseOrder(editing, store);
@@ -416,11 +437,15 @@ export default function PurchasesPage() {
     setSaving(true);
     try {
       const saved = await purchaseApi.save(editing?.id ?? null, buildInput());
-      setEditing(saved);
-      setLines(draftFromOrder(saved, products));
+      // Barang manual langsung dicatat sebagai produk agar tinggal dilengkapi
+      // (harga jual, kategori, stok minimum) di halaman Produk.
+      const created = await promoteManualLines(saved);
+      const current = created ? await purchaseApi.get(saved.id).catch(() => saved) : saved;
+      setEditing(current);
+      setLines(draftFromOrder(current, created ?? products));
       await refreshOrders();
       toast("success", editing ? "Daftar belanja diperbarui." : "Daftar belanja disimpan.");
-      if (printAfter) printPurchaseOrder(saved, store);
+      if (printAfter) printPurchaseOrder(current, store);
     } catch (err) {
       toast("error", humanError(err));
     } finally {

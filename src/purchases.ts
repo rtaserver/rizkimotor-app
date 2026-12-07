@@ -1,9 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
-import { formatRupiah } from "./products";
+import { formatRupiah, type Product } from "./products";
 
 export type PurchaseStatus = "DRAFT" | "ORDERED" | "RECEIVED";
 
 export type PurchaseLine = {
+  id: number;
   productId: number | null;
   code: string;
   name: string;
@@ -76,6 +77,9 @@ export const purchaseApi = {
   markOrdered: (id: number) => invoke<PurchaseOrder>("mark_purchase_ordered", { id }),
   receive: (id: number) => invoke<PurchaseOrder>("receive_purchase_order", { id }),
   remove: (id: number) => invoke<void>("delete_purchase_order", { id }),
+  /// Menjadikan barang manual (yang diketik di daftar belanja) sebagai produk baru.
+  toProducts: (id: number, lineIds: number[] = []) =>
+    invoke<Product[]>("create_products_from_purchase", { input: { purchaseId: id, lineIds } }),
 };
 
 const escapeHtml = (value: string) =>

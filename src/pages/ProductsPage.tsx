@@ -11,6 +11,7 @@ import {
 } from "../icons";
 import {
   formatRupiah,
+  priceFilled,
   productCategoryPath,
   productsApi,
   stockLevel,
@@ -167,8 +168,8 @@ export default function ProductsPage() {
       description: product.description ?? "",
       image: product.image ?? "",
       categoryId: product.categoryId ? String(product.categoryId) : "",
-      costPrice: String(product.costPrice),
-      sellPrice: String(product.sellPrice),
+      costPrice: product.costPrice > 0 ? String(product.costPrice) : "",
+      sellPrice: product.sellPrice > 0 ? String(product.sellPrice) : "",
       resellerPrice: product.resellerPrice != null ? String(product.resellerPrice) : "",
       stock: String(product.stock),
       minStock: String(product.minStock),
@@ -181,13 +182,15 @@ export default function ProductsPage() {
     const code = form.code.trim().toUpperCase();
     const name = form.name.trim();
     const secondName = form.secondName.trim();
-    const costPrice = Number(digitsOnly(form.costPrice));
-    const sellPrice = Number(digitsOnly(form.sellPrice));
+    // Harga boleh dikosongkan: produk dicatat dulu, harganya diisi nanti.
+    const costRaw = digitsOnly(form.costPrice);
+    const sellRaw = digitsOnly(form.sellPrice);
     const resellerRaw = digitsOnly(form.resellerPrice);
     const stock = Number(digitsOnly(form.stock));
     const minStock = Number(digitsOnly(form.minStock));
     if (!name) return toast("error", "Nama produk wajib diisi.");
-    if (sellPrice <= 0) return toast("error", "Harga jual harus lebih dari nol.");
+    if (costRaw && Number(costRaw) <= 0) return toast("error", "Harga normal tidak valid.");
+    if (sellRaw && Number(sellRaw) <= 0) return toast("error", "Harga jual tidak valid.");
     if (resellerRaw && Number(resellerRaw) <= 0) return toast("error", "Harga reseller tidak valid.");
     const input: ProductInput = {
       code,
@@ -196,8 +199,8 @@ export default function ProductsPage() {
       description: form.description.trim(),
       image: form.image,
       categoryId: form.categoryId ? Number(form.categoryId) : null,
-      costPrice,
-      sellPrice,
+      costPrice: costRaw ? Number(costRaw) : null,
+      sellPrice: sellRaw ? Number(sellRaw) : null,
       resellerPrice: resellerRaw ? Number(resellerRaw) : null,
       stock,
       minStock,
@@ -277,8 +280,8 @@ export default function ProductsPage() {
       {
         name: product.name,
         code: product.code,
-        price: product.sellPrice,
-        normalPrice: product.sellPrice,
+        price: priceFilled(product.sellPrice) ? product.sellPrice : undefined,
+        normalPrice: priceFilled(product.sellPrice) ? product.sellPrice : undefined,
         resellerPrice: product.resellerPrice,
       },
     ]);
@@ -382,7 +385,9 @@ export default function ProductsPage() {
                         </div>
                       </td>
                       <td className="category-cell" data-label="Kategori" title={productCategoryPath(product)}>{productCategoryPath(product)}</td>
-                      <td className="num nowrap strong" data-label="Harga jual">{formatRupiah(product.sellPrice)}</td>
+                      <td className="num nowrap strong" data-label="Harga jual">
+                        {priceFilled(product.sellPrice) ? formatRupiah(product.sellPrice) : <span className="muted">Belum diisi</span>}
+                      </td>
                       <td className="num nowrap" data-label="Reseller">
                         {product.resellerPrice != null ? formatRupiah(product.resellerPrice) : <span className="muted">-</span>}
                       </td>
@@ -545,25 +550,27 @@ export default function ProductsPage() {
             </div>
           </div>
 
+          <p className="field-help">Harga normal dan harga jual normal boleh dikosongkan dulu, lalu diisi kapan saja lewat Edit Produk.</p>
+
           <div className="form-grid">
             <label className="field">
-              <span>Harga modal</span>
+              <span>Harga normal (modal)</span>
               <input
                 className="input"
                 inputMode="numeric"
                 value={form.costPrice}
                 onChange={(event) => setForm({ ...form, costPrice: digitsOnly(event.target.value) })}
-                placeholder="0"
+                placeholder="Kosongkan bila belum ada"
               />
             </label>
             <label className="field">
-              <span>Harga jual</span>
+              <span>Harga jual normal</span>
               <input
                 className="input"
                 inputMode="numeric"
                 value={form.sellPrice}
                 onChange={(event) => setForm({ ...form, sellPrice: digitsOnly(event.target.value) })}
-                placeholder="0"
+                placeholder="Kosongkan bila belum ada"
               />
             </label>
             <label className="field">
