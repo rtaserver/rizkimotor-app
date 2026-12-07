@@ -6,6 +6,7 @@ import {
   IconCart,
   IconCheck,
   IconCustomer,
+  IconDownload,
   IconPackagePlus,
   IconPrint,
   IconQr,
@@ -43,6 +44,8 @@ import {
 import { ConfirmDialog, ErrorState, Modal, digitsOnly, formatDateTime, useToast } from "../ui";
 import { humanError } from "../errors";
 import { ReceiptView } from "../Receipt";
+import { saleReceiptBlocks } from "../receiptBlocks";
+import { receiptFileName, saveReceiptPng } from "../receiptSave";
 import { settingsApi, type Settings } from "../settings";
 
 type ManualForm = { name: string; price: string; qty: string };
@@ -62,6 +65,7 @@ export default function KasirPage() {
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<Sale | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [savingPng, setSavingPng] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<SaleDraft[]>([]);
@@ -387,6 +391,19 @@ export default function KasirPage() {
       toast("success", "Struk dikirim ke printer.");
     } catch (err) {
       toast("error", humanError(err));
+    }
+  }
+
+  async function savePng(sale: Sale) {
+    setSavingPng(true);
+    try {
+      const fileName = receiptFileName(sale.invoice);
+      const saved = await saveReceiptPng(saleReceiptBlocks(sale, settings), fileName);
+      if (saved) toast("success", `Struk disimpan sebagai ${fileName}.`);
+    } catch (err) {
+      toast("error", humanError(err));
+    } finally {
+      setSavingPng(false);
     }
   }
 
@@ -861,6 +878,14 @@ export default function KasirPage() {
             <div className="form-actions">
               <button type="button" className="btn btn-secondary" onClick={() => setReceipt(null)}>
                 Tutup
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => void savePng(receipt)}
+                disabled={savingPng}
+              >
+                <IconDownload size={15} /> {savingPng ? "Menyimpan..." : "Simpan PNG"}
               </button>
               <button type="button" className="btn btn-primary" onClick={() => printReceipt(receipt)}>
                 <IconPrint size={15} /> Cetak Struk

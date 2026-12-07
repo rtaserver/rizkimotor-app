@@ -184,6 +184,9 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
       me.avatar = a.avatar ?? null;
       return me;
     }
+    // Dialog dan berkas hanya ada di aplikasi Tauri, jadi pratinjau web menampilkan versi tersimpan.
+    case "plugin:dialog|save": return `C:\\Users\\Public\\Downloads\\${a.options?.defaultPath ?? "unduhan.png"}`;
+    case "plugin:fs|write_file": return null;
     case "database_status":
       return {
         configured: true, mode: "local", storeId: "", storeName: "", deviceId: "dev-device",

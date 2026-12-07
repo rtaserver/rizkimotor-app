@@ -163,6 +163,8 @@ Event diterapkan dengan `INSERT ... ON CONFLICT(id) DO UPDATE`, sehingga operasi
 
 Struk memuat identitas toko, logo bila diaktifkan, rincian barang, total, dan footer. Mencetak otomatis setelah transaksi dapat dinyalakan. Kunci pengaturan ini ada di [pengaturan printer](../reference/configuration.md#pengaturan-printer).
 
+Selain dicetak, struk dan struk utang bisa **disimpan sebagai gambar PNG** lewat tombol **Simpan PNG**. Isi struk dan gambar disusun dari sumber yang sama (`src/receiptBlocks.ts`), lalu digambar ke kanvas pada `src/receiptPng.ts` dengan lebar kertas 58 mm dan skala 2x. Gambar disimpan lewat dialog bawaan sistem; izin `dialog:allow-save` dan `fs:allow-write-file` dibatasi ke folder Downloads, Documents, Pictures, dan Desktop.
+
 **Bekerja.** Pilih mode printer di Pengaturan, isi nama printer, alamat IP, atau alamat Bluetooth sesuai mode, lalu cetak satu struk uji lewat transaksi pertama.
 
 Label barcode memakai Code128. Cetak harga pada label dapat menampilkan harga rupiah, kode harga, atau keduanya; kode harga memetakan digit 0–9 ke huruf A–J dan menyingkat deretan nol.

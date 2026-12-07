@@ -5,6 +5,17 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-07
+
+### Ditambahkan
+
+- **Struk bisa disimpan sebagai gambar PNG.** Modal struk setelah pembayaran di **Kasir**, detail **Transaksi**, dan **Struk Utang** punya tombol **Simpan PNG** yang membuka dialog simpan bawaan sistem. Gambar dibuat dengan ukuran kertas 58 mm dan skala 2x supaya tajam saat diperbesar atau dicetak, isinya sama persis dengan struk yang dicetak. Isi struk kini disusun sekali di `src/receiptBlocks.ts` lalu dipakai tampilan struk, ekspor PNG (`src/receiptPng.ts`), dan dialog simpan (`src/receiptSave.ts`), sehingga tampilan dan gambar tidak bisa berbeda. Folder tujuan awal adalah folder **Downloads**; jika dialog simpan tidak tersedia (pratinjau web) berkas langsung diunduh. Izin baru: `dialog:allow-save` dan `fs:allow-write-file` untuk folder Downloads, Documents, Pictures, dan Desktop.
+
+### Diperbaiki
+
+- **Memilih foto produk dan foto profil tidak membuka galeri di Android.** Pemilih berkas sebelumnya berupa `<input type="file">` tersembunyi yang diklik dari tombol; WebView Android mengabaikan klik programatik pada input tersembunyi, jadi galeri tidak pernah terbuka. Keduanya kini memakai tombol berlabel dengan input berkas transparan selebar tombol (`.file-pick`), cara yang didukung WebView Android.
+- **Foto dari kamera ponsel tidak lagi ditolak.** Batas ukuran foto produk naik dari 3 MB (dan foto profil 8 MB) menjadi 12 MB, berkas tanpa keterangan tipe MIME dari pengelola berkas Android tetap dicoba, dan pesan galat dibuat jelas. Pemrosesan gambar sekarang satu jalur di `src/image.ts` (dibaca lewat `FileReader` lalu diperkecil ke JPEG) dengan tes untuk batas ukuran dan tipe berkas.
+
 ## [0.8.4] - 2026-12-07
 
 ### Diubah

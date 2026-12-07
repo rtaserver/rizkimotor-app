@@ -13,6 +13,7 @@ const RULES: Array<[RegExp, string]> = [
   [/disk I\/O error|attempt to write a readonly database/i, "Data tidak bisa disimpan. Periksa ruang disk dan izin folder data."],
   [/spooler|print spooler/i, "Layanan Print Spooler Windows sedang berhenti. Nyalakan lalu coba lagi."],
   [/printer .*(not found|tidak ditemukan)/i, "Printer tidak ditemukan. Periksa nama printer di Pengaturan."],
+  [/forbidden path|not allowed on the scope|PathForbidden/i, "Berkas tidak dapat disimpan di folder itu. Pilih folder Downloads, Documents, Pictures, atau Desktop."],
 ];
 
 const TECHNICAL = /constraint|sqlite|rusqlite|sql state|no such|os error|panic|undefined|null pointer|error:\s/i;

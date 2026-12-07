@@ -72,23 +72,18 @@ export default function ProfileDialog({ open, user, onClose, onSaved }: Props) {
         </div>
       </div>
 
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        hidden
-        onChange={(event) => void pick(event.target.files?.[0])}
-      />
-
       <div className="profile-actions">
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={busy}
-          onClick={() => inputRef.current?.click()}
-        >
+        <label className={`btn btn-primary file-pick${busy ? " is-busy" : ""}`}>
           {busy ? "Menyimpan..." : user.avatar ? "Ganti foto" : "Unggah foto"}
-        </button>
+          <input
+            ref={inputRef}
+            type="file"
+            accept="image/*"
+            aria-label="Pilih foto profil"
+            disabled={busy}
+            onChange={(event) => void pick(event.target.files?.[0])}
+          />
+        </label>
         {user.avatar ? (
           <button
             type="button"
@@ -100,7 +95,7 @@ export default function ProfileDialog({ open, user, onClose, onSaved }: Props) {
           </button>
         ) : null}
       </div>
-      <p className="profile-hint">JPG atau PNG, maksimal 8 MB. Foto diperkecil otomatis agar aplikasi tetap ringan.</p>
+      <p className="profile-hint">JPG atau PNG, maksimal 12 MB. Foto diperkecil otomatis agar aplikasi tetap ringan.</p>
     </Modal>
   );
 }

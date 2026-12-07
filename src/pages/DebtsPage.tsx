@@ -3,6 +3,8 @@ import { customersApi, type Customer } from "../customers";
 import { DEBT_STATUS_LABEL, debtsApi, type Debt, type DebtStatus, type DebtSummary } from "../debts";
 import { DebtReceiptView } from "../DebtReceipt";
 import { printDebtReceipt } from "../debtReceiptPrint";
+import { debtReceiptBlocks } from "../receiptBlocks";
+import { receiptFileName, saveReceiptPng } from "../receiptSave";
 import { IconBanknote, IconDownload, IconPlus, IconPrint, IconReceipt, IconSearch, IconWallet } from "../icons";
 import { formatRupiah } from "../products";
 import { salesApi } from "../sales";
@@ -34,6 +36,7 @@ export default function DebtsPage() {
   const [receipt, setReceipt] = useState<Debt | null>(null);
   const [printing, setPrinting] = useState(false);
   const [savingPdf, setSavingPdf] = useState(false);
+  const [savingPng, setSavingPng] = useState(false);
 
   const loadCustomers = useCallback(() => {
     setLoadingCustomers(true);
@@ -164,6 +167,20 @@ export default function DebtsPage() {
       toast("error", humanError(err));
     } finally {
       setSavingPdf(false);
+    }
+  };
+
+  const saveReceiptPngFile = async () => {
+    if (!receipt) return;
+    setSavingPng(true);
+    try {
+      const fileName = receiptFileName(receipt.invoice, "Struk-Utang");
+      const saved = await saveReceiptPng(debtReceiptBlocks(receipt, settings), fileName);
+      if (saved) toast("success", `Struk utang disimpan sebagai ${fileName}.`);
+    } catch (err) {
+      toast("error", humanError(err));
+    } finally {
+      setSavingPng(false);
     }
   };
 
@@ -561,8 +578,16 @@ export default function DebtsPage() {
               <button
                 type="button"
                 className="btn btn-secondary"
+                onClick={() => void saveReceiptPngFile()}
+                disabled={savingPng || savingPdf || printing}
+              >
+                <IconDownload size={15} /> {savingPng ? "Menyimpan..." : "Simpan PNG"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
                 onClick={saveReceiptPdf}
-                disabled={savingPdf || printing}
+                disabled={savingPdf || savingPng || printing}
               >
                 <IconDownload size={15} /> {savingPdf ? "Menyiapkan..." : "Simpan PDF"}
               </button>
@@ -570,7 +595,7 @@ export default function DebtsPage() {
                 type="button"
                 className="btn btn-primary"
                 onClick={() => void printReceipt()}
-                disabled={printing || savingPdf}
+                disabled={printing || savingPdf || savingPng}
               >
                 <IconPrint size={15} /> {printing ? "Mencetak..." : "Cetak Struk"}
               </button>

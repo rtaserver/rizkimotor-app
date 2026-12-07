@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { IconPrint, IconReceipt, IconSearch } from "../icons";
+import { IconDownload, IconPrint, IconReceipt, IconSearch } from "../icons";
 import { formatRupiah } from "../products";
 import { PAYMENT_LABEL, PRICE_LABEL, salesApi, type Sale, type SaleSummary } from "../sales";
 import { ErrorState, formatDateTime, useToast } from "../ui";
 import { Modal } from "../ui";
 import { humanError } from "../errors";
 import { ReceiptView } from "../Receipt";
+import { saleReceiptBlocks } from "../receiptBlocks";
+import { receiptFileName, saveReceiptPng } from "../receiptSave";
 import { settingsApi, type Settings } from "../settings";
 
 export default function TransactionsPage() {
@@ -19,6 +21,7 @@ export default function TransactionsPage() {
   const [detail, setDetail] = useState<Sale | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [printing, setPrinting] = useState(false);
+  const [savingPng, setSavingPng] = useState(false);
 
   const load = useCallback(() => {
   setLoadError(null);
@@ -59,6 +62,19 @@ export default function TransactionsPage() {
       toast("error", humanError(err));
     } finally {
       setPrinting(false);
+    }
+  };
+
+  const savePng = async (sale: Sale) => {
+    setSavingPng(true);
+    try {
+      const fileName = receiptFileName(sale.invoice);
+      const saved = await saveReceiptPng(saleReceiptBlocks(sale, settings), fileName);
+      if (saved) toast("success", `Struk disimpan sebagai ${fileName}.`);
+    } catch (err) {
+      toast("error", humanError(err));
+    } finally {
+      setSavingPng(false);
     }
   };
 
@@ -184,6 +200,9 @@ export default function TransactionsPage() {
             <ReceiptView sale={detail} settings={settings} />
             <div className="form-actions">
               <button type="button" className="btn btn-secondary" onClick={() => setDetail(null)}>Tutup</button>
+              <button type="button" className="btn btn-secondary" onClick={() => void savePng(detail)} disabled={savingPng}>
+                <IconDownload size={15} /> {savingPng ? "Menyimpan..." : "Simpan PNG"}
+              </button>
               <button type="button" className="btn btn-primary" onClick={() => print(detail)} disabled={printing}>
                 <IconPrint size={15} /> {printing ? "Mencetak..." : "Cetak Ulang"}
               </button>

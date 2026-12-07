@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { readCompressedImage } from "../image";
 import {
   IconBarcode,
   IconEdit,
@@ -54,39 +55,6 @@ const emptyForm: FormState = {
   active: true,
 };
 
-const readImage = (file: File) =>
-  new Promise<string>((resolve, reject) => {
-    if (!file.type.startsWith("image/")) {
-      reject(new Error("File harus berupa gambar."));
-      return;
-    }
-    if (file.size > 3_000_000) {
-      reject(new Error("Ukuran gambar maksimal 3 MB."));
-      return;
-    }
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Gagal membaca gambar."));
-    reader.onload = () => {
-      const image = new Image();
-      image.onerror = () => reject(new Error("Gambar tidak valid."));
-      image.onload = () => {
-        const max = 480;
-        const scale = Math.min(1, max / Math.max(image.width, image.height));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.round(image.width * scale);
-        canvas.height = Math.round(image.height * scale);
-        const context = canvas.getContext("2d");
-        if (!context) {
-          resolve(String(reader.result));
-          return;
-        }
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", 0.78));
-      };
-      image.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
 
 export default function ProductsPage() {
   const toast = useToast();
@@ -236,7 +204,7 @@ export default function ProductsPage() {
   const pickImage = async (file: File | undefined) => {
     if (!file) return;
     try {
-      const image = await readImage(file);
+      const image = await readCompressedImage(file, { maxSize: 480 });
       setForm((current) => ({ ...current, image }));
     } catch (err) {
       toast("error", humanError(err));
@@ -525,21 +493,21 @@ export default function ProductsPage() {
                 <div className="thumb thumb-empty" style={{ width: 84, height: 84 }}><IconImage size={20} /></div>
               )}
               <div>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => fileRef.current?.click()}>
+                <label className="btn btn-secondary btn-sm file-pick">
                   Pilih gambar
-                </button>
-                <p className="field-help" style={{ marginTop: 4 }}>JPG/PNG, otomatis dikompres.
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/*"
+                    aria-label="Pilih foto produk"
+                    onChange={(event) => {
+                      void pickImage(event.target.files?.[0]);
+                      event.target.value = "";
+                    }}
+                  />
+                </label>
+                <p className="field-help" style={{ marginTop: 4 }}>JPG/PNG, maksimal 12 MB, otomatis dikompres.
                 </p>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="image/*"
-                  hidden
-                  onChange={(event) => {
-                    void pickImage(event.target.files?.[0]);
-                    event.target.value = "";
-                  }}
-                />
               </div>
             </div>
           </div>
