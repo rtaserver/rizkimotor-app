@@ -884,8 +884,8 @@ td .price-codes { margin-top: 0; }
   .update-head .badge { order: 2; margin-left: auto; align-self: center; }
   .update-heading { order: 3; flex: 1 1 100%; }
   .update-version-row { align-items: flex-start; flex-direction: column; }
-  .update-actions { display: grid; grid-template-columns: 1fr; }
-  .update-actions .btn { width: 100%; min-height: 44px; }
+  .update-card .update-actions { display: grid; grid-template-columns: 1fr; }
+  .update-card .update-actions .btn { width: 100%; min-height: 44px; }
 }
 
 
