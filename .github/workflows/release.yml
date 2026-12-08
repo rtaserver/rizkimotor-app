@@ -4,17 +4,6 @@ on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-  push:
-    branches: [ master ]
-    tags: [ 'v*' ]
-    paths:
-      - 'package.json'
-      - 'src-tauri/tauri.conf.json'
-      - 'src-tauri/Cargo.toml'
-      - 'CHANGELOG.md'
-      - '.github/workflows/release.yml'
-      - 'scripts/release-notes.mjs'
-      - 'scripts/update-manifest.mjs'
   workflow_dispatch:
     inputs:
       signing_key:
