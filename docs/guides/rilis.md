@@ -23,7 +23,7 @@ Workflow [`.github/workflows/release.yml`](../../.github/workflows/release.yml) 
 - membuat checksum `SHA256SUMS.txt` (termasuk `latest.json`),
 - mempublikasikan GitHub Release beserta semua berkas.
 
-APK Android dibangun oleh workflow terpisah dan tidak termasuk dalam `SHA256SUMS.txt`; lihat [APK Android](#apk-android).
+APK Android juga dibangun oleh workflow **Release** ini, tetapi tidak termasuk dalam `SHA256SUMS.txt`; lihat [APK Android](#apk-android).
 
 Tidak perlu membuat atau push tag secara manual. Jika versi sama dan rilisnya sudah lengkap, workflow hanya memvalidasi lalu berhenti tanpa build ulang. Push tag `v<versi>` secara manual tetap didukung, tetapi nilainya harus sama dengan versi aplikasi.
 
@@ -45,13 +45,13 @@ Catatan:
 
 - Hanya perangkat 64-bit (arm64) dengan Android 7.0 atau lebih baru yang didukung.
 - Printer Bluetooth harus sudah dipasangkan dari pengaturan Bluetooth Android. Di pengaturan aplikasi, pilih mode **Printer Bluetooth**, lalu pilih printer dari daftar. Daftar hanya menampilkan perangkat yang sudah dipasangkan. Izinkan akses Bluetooth saat diminta.
-- Pembaruan otomatis dari dalam aplikasi tidak tersedia di Android. Unduh dan pasang APK terbaru secara manual.
+- Android dapat memeriksa versi terbaru dari dalam aplikasi (lihat [Pembaruan aplikasi](#pembaruan-aplikasi)); pemasangannya tetap manual karena APK diunduh lewat browser.
 - Laporan CSV disimpan di data aplikasi dan belum bisa dibuka dari file manager. Cetak laporan dan simpan sebagai PDF memakai dialog cetak sistem.
 - APK ini belum diuji di perangkat Android fisik.
 
 ## APK Android
 
-Workflow [`.github/workflows/android.yml`](../../.github/workflows/android.yml) berjalan otomatis setelah workflow **Release** berhasil. Workflow ini membangun APK Android (arm64) yang ditandatangani, lalu melampirkannya ke GitHub Release `v<versi>` sebagai `RizkiMotor_<versi>_android-arm64.apk`. Jika APK untuk versi tersebut sudah terlampir, build dilewati. Untuk membangun ulang dan menimpa APK, jalankan **Android APK > Run workflow** secara manual.
+Workflow **Release** (`.github/workflows/release.yml`) ikut membangun APK Android (arm64) yang ditandatangani, lalu melampirkannya ke GitHub Release `v<versi>` sebagai `RizkiMotor_<versi>_android-arm64.apk`. Untuk membangun ulang dan menimpa aset rilis, jalankan **Release > Run workflow** secara manual.
 
 Workflow membutuhkan secret berikut:
 
@@ -72,7 +72,7 @@ Isi `ANDROID_KEYSTORE_BASE64` dengan keystore dalam base64 satu baris:
 - macOS: `base64 -i rizkimotor-release.jks | tr -d '\n'`
 - PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("rizkimotor-release.jks"))`
 
-Simpan cadangan keystore beserta password-nya di tempat aman. Tanpa keystore yang sama, pengguna tidak bisa memasang APK baru di atas instalasi lama. Di Android, pembaruan dilakukan manual dengan memasang APK terbaru; pembaruan otomatis dari dalam aplikasi hanya untuk desktop.
+Simpan cadangan keystore beserta password-nya di tempat aman. Tanpa keystore yang sama, pengguna tidak bisa memasang APK baru di atas instalasi lama. Di Android, aplikasi hanya memeriksa versi terbaru dan membuka tautan unduhan APK di browser; pemasangannya tetap manual.
 
 Build APK lokal (membutuhkan Android SDK, NDK, dan JDK):
 
@@ -91,7 +91,10 @@ keyPassword=...
 
 ## Pembaruan aplikasi
 
-Di aplikasi desktop, mulai v0.2.0, halaman **Pengaturan > Pembaruan Aplikasi** memeriksa rilis terbaru di GitHub, menampilkan catatan rilis, lalu mengunduh dan memasang pembaruan langsung dari dalam aplikasi. Aplikasi akan dimulai ulang otomatis setelah pembaruan selesai.
+Halaman **Pengaturan > Pembaruan Aplikasi** memeriksa rilis terbaru di GitHub, menampilkan catatan rilis, dan menyediakan tombol pembaruan. Pemeriksaan berjalan otomatis saat aplikasi dibuka; jika ada versi baru, dialog pembaruan muncul dengan pilihan **Nanti** atau memasang.
+
+- **Desktop (Windows, macOS, Linux)** — mulai v0.2.0, tombol **Perbarui Sekarang** mengunduh dan memasang pembaruan langsung dari dalam aplikasi, lalu memulai ulang aplikasi secara otomatis.
+- **Android** — mulai v0.9.3, tombol **Unduh APK** membuka browser ke berkas `RizkiMotor_<versi>_android-arm64.apk` pada halaman rilis GitHub. Setelah unduhan selesai, buka berkas APK itu untuk memasang pembaruan. Pemeriksaan memakai GitHub API tanpa token, sehingga tunduk pada batas 60 permintaan per jam per alamat IP; jika batas tercapai, unduh APK langsung dari halaman rilis.
 
 Pembaruan memakai tanda tangan **minisign** (bukan code signing OS). Kunci publik disimpan di `src-tauri/tauri.conf.json`; kunci privat dan password-nya hanya boleh berada di GitHub Actions secrets:
 

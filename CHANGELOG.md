@@ -5,6 +5,18 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-08
+
+### Ditambahkan
+
+- **Pemeriksaan pembaruan di aplikasi Android.** Kartu **Pengaturan > Pembaruan Aplikasi** kini tampil di ponsel. Aplikasi memeriksa rilis terbaru di GitHub saat dibuka dan lewat tombol **Cek Pembaruan**, menampilkan versi serta catatan rilisnya, lalu tombol **Unduh APK** membuka browser ke berkas `RizkiMotor_<versi>_android-arm64.apk` di halaman rilis GitHub untuk diunduh dan dipasang manual. Jika rilis belum melampirkan APK, tombol membuka halaman rilis. Desktop tetap memasang pembaruan langsung dari dalam aplikasi.
+- **Catatan rilis tampil rapi di kartu Pengaturan.** Judul dan butir Markdown kini dirender seperti di dialog pembaruan, bukan teks mentah.
+
+### Diubah
+
+- Kartu pembaruan di layar sempit memakai judul dan penjelasan selebar kartu, tombol setinggi 44 px, dan dialog pembaruan memakai tombol **Unduh APK** di Android.
+- Nomor versi tidak lagi dibandingkan saat versi terpasang belum diketahui, sehingga tidak muncul tawaran pembaruan palsu ketika aplikasi belum selesai membaca versinya.
+
 ## [0.9.2] - 2026-12-08
 
 ### Diperbaiki
