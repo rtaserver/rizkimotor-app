@@ -3209,6 +3209,7 @@ dependencies = [
  "argon2",
  "base64 0.23.1",
  "chrono",
+ "dirs",
  "futures-util",
  "rand_core 0.6.4",
  "reqwest 0.12.28",

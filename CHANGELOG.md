@@ -7,6 +7,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ### Keamanan
 
+- **Satu instance per folder data.** Kunci `rizkimotor.lock` di folder data mencegah dua proses menulis ke `rizkimotor.db` yang sama. Setiap platform mengunci tepat sekali: di desktop sebelum jendela dan webview dibuat sehingga peluncuran kedua tidak sempat memuat UI atau memanggil IPC, dan di Android dari app handle setelah build — `dirs::data_dir()` bisa kosong di sana — tetapi tetap sebelum database dibuka. Proses kedua langsung berhenti, lalu jendela yang sudah terbuka difokuskan (atau peringatan ditampilkan).
 - **CSP aktif di webview.** Build produksi memakai `script-src 'self'` tanpa skrip inline, mengizinkan gaya inline untuk `style={{…}}` React dan iframe cetak, serta membatasi koneksi ke `'self'`, IPC Tauri, dan `api.github.com` untuk cek pembaruan APK. Skrip boot tema dipindah dari `index.html` ke `public/theme.js`, dan mode dev memakai `devCsp` yang lebih longgar untuk Vite HMR.
 
 ### Diperbaiki

@@ -3,6 +3,7 @@ mod bluetooth;
 mod customers;
 mod database;
 mod debts;
+mod instance;
 mod printer;
 mod products;
 mod purchases;
@@ -99,9 +100,19 @@ pub fn run() {
     // oleh activity dan sudah bisa memanggil command sebelum Rust sampai ke
     // RunEvent::Ready, sehingga inisialisasi di Builder::setup memunculkan galat
     // "state not managed for field `state` on command `auth_status`".
-    let app = builder
-        .build(tauri::generate_context!())
-        .expect("gagal menyiapkan aplikasi");
+    let context = tauri::generate_context!();
+    // Desktop: satu-satunya kunci diambil sebelum jendela dan webview dibuat,
+    // sehingga peluncuran kedua tidak sempat memuat UI atau memanggil IPC.
+    #[cfg(desktop)]
+    instance::acquire_before_build(context.config())
+        .unwrap_or_else(|err| instance::report_lock_failure(err));
+    let app = builder.build(context).expect("gagal menyiapkan aplikasi");
+    // Android: folder data hanya diketahui dari app handle (`dirs::data_dir()`
+    // bisa kosong), jadi satu-satunya kunci diambil di sini — tetap sebelum
+    // database dibuka.
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    instance::acquire_from_app(app.handle())
+        .unwrap_or_else(|err| instance::report_lock_failure(err));
     let state = auth::AppState::open(app.handle()).expect("gagal membuka database aplikasi");
     app.manage(state);
     database::start_sync(app.handle().clone());
