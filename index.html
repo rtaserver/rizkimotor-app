@@ -5,19 +5,7 @@
     <link rel="icon" type="image/png" href="/favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>RIZKI MOTOR</title>
- <script>
- (function () {
- try {
- var saved = localStorage.getItem("rizkimotor.theme");
- var theme = saved === "dark" || saved === "light"
- ? saved
- : (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
- document.documentElement.dataset.theme = theme;
- } catch (err) {
- document.documentElement.dataset.theme = "light";
- }
- })();
- </script>
+    <script src="/theme.js"></script>
   </head>
 
   <body>

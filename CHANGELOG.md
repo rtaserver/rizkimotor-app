@@ -5,6 +5,10 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+### Keamanan
+
+- **CSP aktif di webview.** Build produksi memakai `script-src 'self'` tanpa skrip inline, mengizinkan gaya inline untuk `style={{…}}` React dan iframe cetak, serta membatasi koneksi ke `'self'`, IPC Tauri, dan `api.github.com` untuk cek pembaruan APK. Skrip boot tema dipindah dari `index.html` ke `public/theme.js`, dan mode dev memakai `devCsp` yang lebih longgar untuk Vite HMR.
+
 ## [0.9.5] - 2026-12-08
 
 ### Diperbaiki
