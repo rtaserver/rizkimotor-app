@@ -1402,11 +1402,9 @@ mod tests {
     fn invoice_skips_numbers_already_used_today() {
         let mut conn = test_conn();
         let day: String = conn
-            .query_row(
-                "SELECT strftime('%Y%m%d', 'now', 'localtime')",
-                [],
-                |r| r.get(0),
-            )
+            .query_row("SELECT strftime('%Y%m%d', 'now', 'localtime')", [], |r| {
+                r.get(0)
+            })
             .unwrap();
         // Invoice bernomor 0001 sudah terpakai (mis. sisa data setelah reset).
         conn.execute(
