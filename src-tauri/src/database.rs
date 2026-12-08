@@ -161,8 +161,9 @@ pub fn is_unique_violation(err: &rusqlite::Error) -> bool {
 /// sedangkan kolom nomor dokumen bersifat UNIQUE. Galat UNIQUE di SQLite hanya
 /// membatalkan statement, bukan transaksi, sehingga nomor berikutnya masih bisa
 /// dicoba di transaksi yang sama; pembacaan ulang setelah kegagalan juga sudah
-/// melihat baris yang baru di-commit penulis lain karena aplikasi tidak memakai
-/// mode WAL. Pengembaliannya nomor yang akhirnya dipakai beserta nilai insert.
+/// melihat baris yang baru di-commit penulis lain karena setiap statement di
+/// luar transaksi membaca snapshot terbaru. Pengembaliannya nomor yang akhirnya
+/// dipakai beserta nilai insert.
 pub fn retry_unique_number<T, G, I>(
     mut next_number: G,
     mut insert: I,
@@ -183,6 +184,38 @@ where
     Err(format!(
         "{conflict} setelah {MAX_UNIQUE_ATTEMPTS} percobaan. Coba simpan lagi."
     ))
+}
+
+/// Batas tunggu saat berkas database sedang dikunci koneksi lain.
+pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Menyiapkan koneksi SQLite milik aplikasi.
+///
+/// SQLite sendiri mematikan penegakan foreign key (`PRAGMA foreign_keys` = 0),
+/// tetapi build `rusqlite` bundled mengompilasi `SQLITE_DEFAULT_FOREIGN_KEYS=1`
+/// sehingga di build ini kolom `REFERENCES` sudah ditegakkan. Tetap dipasang
+/// eksplisit agar tidak bergantung pada opsi kompilasi SQLite. Pengaturan ini
+/// berlaku per koneksi dan tidak tersimpan di berkas, jadi harus dipasang
+/// setiap kali koneksi dibuka. Tanpa `busy_timeout`, penulisan kedua langsung
+/// gagal dengan "database is locked".
+pub fn configure(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    conn.pragma_update(None, "foreign_keys", true)?;
+    // WAL bertahan di berkas, jadi cukup dipasang sekali, tetapi PRAGMA ini
+    // mengembalikan satu baris dan bisa ditolak folder jaringan. Aplikasi lebih
+    // baik tetap terbuka dengan mode jurnal lama daripada gagal start.
+    let _ = conn.query_row("PRAGMA journal_mode = WAL", [], |row| {
+        row.get::<_, String>(0)
+    });
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
+    Ok(())
+}
+
+/// Membuka database aplikasi dengan pengaturan di atas.
+pub fn open(path: impl AsRef<Path>) -> rusqlite::Result<rusqlite::Connection> {
+    let conn = rusqlite::Connection::open(path)?;
+    configure(&conn)?;
+    Ok(conn)
 }
 
 /// Memuat konfigurasi database. Instalasi lama otomatis memakai mode lokal.
@@ -957,6 +990,93 @@ mod tests {
 
         assert!(!error.contains("Coba simpan lagi"), "pesan: {error}");
         assert!(error.contains("no rows"), "pesan: {error}");
+    }
+
+    fn child_table(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
+        conn.execute_batch(
+            "CREATE TABLE parent (id INTEGER PRIMARY KEY);
+             CREATE TABLE child (
+                 id INTEGER PRIMARY KEY,
+                 parent_id INTEGER NOT NULL REFERENCES parent(id)
+             );",
+        )
+    }
+
+    fn foreign_key_denied(error: &rusqlite::Error) -> bool {
+        matches!(
+            error,
+            rusqlite::Error::SqliteFailure(e, _)
+                if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY
+        )
+    }
+
+    #[test]
+    fn bundled_sqlite_already_enforces_foreign_keys_by_default() {
+        // Koneksi polos (tanpa `configure`) sudah menolak baris yatim karena
+        // libsqlite3-sys bundled memakai SQLITE_DEFAULT_FOREIGN_KEYS=1.
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        child_table(&conn).unwrap();
+        let enabled: i64 = conn
+            .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(enabled, 1);
+        let error = conn
+            .execute("INSERT INTO child (id, parent_id) VALUES (1, 99)", [])
+            .unwrap_err();
+        assert!(foreign_key_denied(&error), "galat: {error}");
+    }
+
+    #[test]
+    fn configure_enables_foreign_keys_even_when_the_default_is_off() {
+        // Meniru build SQLite yang default-nya 0: pragma harus dipasang sendiri,
+        // bukan bergantung pada bawaan koneksi.
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", false).unwrap();
+        child_table(&conn).unwrap();
+        conn.execute("INSERT INTO child (id, parent_id) VALUES (1, 99)", [])
+            .unwrap();
+
+        configure(&conn).unwrap();
+
+        let error = conn
+            .execute("INSERT INTO child (id, parent_id) VALUES (2, 99)", [])
+            .unwrap_err();
+        assert!(foreign_key_denied(&error), "galat: {error}");
+    }
+
+    #[test]
+    fn open_enables_foreign_keys_busy_timeout_and_wal() {
+        let dir = std::env::temp_dir().join(format!("rizkimotor-pragma-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn = open(dir.join("rizkimotor.db")).unwrap();
+
+        let foreign_keys: i64 = conn
+            .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(foreign_keys, 1);
+        let journal: String = conn
+            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(journal.to_lowercase(), "wal");
+        let busy_timeout: i64 = conn
+            .query_row("PRAGMA busy_timeout", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(busy_timeout, BUSY_TIMEOUT.as_millis() as i64);
+
+        child_table(&conn).unwrap();
+        let error = conn
+            .execute("INSERT INTO child (id, parent_id) VALUES (1, 99)", [])
+            .unwrap_err();
+        assert!(foreign_key_denied(&error), "galat: {error}");
+
+        // Baris yang orang tuanya ada tetap diterima.
+        conn.execute("INSERT INTO parent (id) VALUES (99)", [])
+            .unwrap();
+        conn.execute("INSERT INTO child (id, parent_id) VALUES (1, 99)", [])
+            .unwrap();
+
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

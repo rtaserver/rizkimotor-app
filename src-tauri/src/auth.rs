@@ -139,7 +139,7 @@ impl AppState {
     pub fn open(app: &AppHandle) -> Result<AppState, Box<dyn std::error::Error>> {
         let dir = app.path().app_data_dir()?;
         std::fs::create_dir_all(&dir)?;
-        let mut conn = Connection::open(dir.join("rizkimotor.db"))?;
+        let mut conn = crate::database::open(dir.join("rizkimotor.db"))?;
         init_schema(&conn)?;
         crate::products::init_schema(&conn)?;
         crate::settings::init_schema(&conn)?;
