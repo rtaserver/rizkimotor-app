@@ -486,7 +486,7 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
           </div>
         </section>
 
-        {!mobile ? <UpdateSection /> : null}
+        <UpdateSection />
 
         <section className="card card-pad">
           <h3 className="section-title" style={{ marginBottom: "0.7rem" }}><IconSettings size={14} /> Keamanan Akun</h3>

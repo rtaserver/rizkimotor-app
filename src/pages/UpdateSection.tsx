@@ -1,7 +1,8 @@
 import { IconCheck, IconClock, IconDownload, IconRefresh } from "../icons";
+import ReleaseNotes from "../ReleaseNotes";
 import { useUpdate } from "../UpdateProvider";
 
-function formatDate(value?: string) {
+function formatDate(value?: string | null) {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
@@ -9,7 +10,8 @@ function formatDate(value?: string) {
 }
 
 export default function UpdateSection() {
-  const { currentVersion, phase, update, progress, error, check, install } = useUpdate();
+  const { currentVersion, channel, phase, update, progress, error, check, install } = useUpdate();
+  const isApk = channel === "apk";
   const installing = phase === "installing";
   const checking = phase === "checking";
   const available = phase === "available" ? update : null;
@@ -36,7 +38,10 @@ export default function UpdateSection() {
         <div className="update-heading">
           <h3 className="section-title">Pembaruan Aplikasi</h3>
           <p className="card-subtitle">
-            Versi terpasang <strong>v{currentVersion}</strong>. Periksa dan pasang pembaruan langsung dari aplikasi.
+            Versi terpasang <strong>v{currentVersion}</strong>.
+            {isApk
+              ? " Pembaruan Android diunduh sebagai berkas APK dari GitHub, lalu dipasang manual di perangkat."
+              : " Periksa dan pasang pembaruan langsung dari aplikasi."}
           </p>
         </div>
         <span
@@ -93,7 +98,9 @@ export default function UpdateSection() {
           {notes ? (
             <div className="update-notes">
               <span className="update-label">Catatan rilis</span>
-              <p>{notes}</p>
+              <div className="update-notes-body">
+                <ReleaseNotes body={notes} />
+              </div>
             </div>
           ) : null}
         </div>
@@ -120,6 +127,13 @@ export default function UpdateSection() {
         </div>
       ) : null}
 
+      {available && isApk ? (
+        <p className="small muted update-apk-note">
+          Tombol <strong>Unduh APK</strong> membuka browser ke berkas APK rilis ini di GitHub. Setelah unduhan selesai,
+          buka berkasnya untuk memasang pembaruan; data toko tetap tersimpan.
+        </p>
+      ) : null}
+
       <div className="update-actions">
         <button type="button" className="btn btn-secondary" onClick={() => void check()} disabled={installing || checking}>
           {checking ? <span className="spinner" /> : <IconRefresh size={15} />}
@@ -128,7 +142,7 @@ export default function UpdateSection() {
         {available ? (
           <button type="button" className="btn btn-primary" onClick={() => void install()} disabled={installing}>
             <IconDownload size={15} />
-            {installing ? "Memasang..." : "Perbarui Sekarang"}
+            {isApk ? "Unduh APK" : installing ? "Memasang..." : "Perbarui Sekarang"}
           </button>
         ) : null}
       </div>

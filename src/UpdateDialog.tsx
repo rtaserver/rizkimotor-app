@@ -1,67 +1,9 @@
-import type { ReactNode } from "react";
 import { IconAlert, IconCheck, IconDownload, IconRefresh } from "./icons";
+import ReleaseNotes from "./ReleaseNotes";
 import { Modal } from "./ui";
 import { useUpdate } from "./UpdateProvider";
 
-const INLINE_TOKEN = /(`[^`]+`|\*\*[^*]+\*\*)/g;
-
-function renderInline(text: string): ReactNode[] {
-  return text.split(INLINE_TOKEN).map((part, index) => {
-    if (part.startsWith("`") && part.endsWith("`")) {
-      return <code key={index}>{part.slice(1, -1)}</code>;
-    }
-    if (part.startsWith("**") && part.endsWith("**")) {
-      return <strong key={index}>{part.slice(2, -2)}</strong>;
-    }
-    return part;
-  });
-}
-
-function ReleaseNotes({ body }: { body: string }) {
-  const blocks: ReactNode[] = [];
-  let list: string[] = [];
-
-  const flushList = () => {
-    if (list.length === 0) return;
-    blocks.push(
-      <ul key={`list-${blocks.length}`}>
-        {list.map((item, index) => (
-          <li key={index}>{renderInline(item)}</li>
-        ))}
-      </ul>,
-    );
-    list = [];
-  };
-
-  body.split(/\r?\n/).forEach((raw, index) => {
-    const line = raw.trim();
-    if (!line) {
-      flushList();
-      return;
-    }
-
-    const heading = line.match(/^#{2,4}\s+(.+)$/);
-    if (heading) {
-      flushList();
-      blocks.push(<h4 key={`heading-${index}`}>{renderInline(heading[1])}</h4>);
-      return;
-    }
-
-    if (/^[-*]\s+/.test(line)) {
-      list.push(line.replace(/^[-*]\s+/, ""));
-      return;
-    }
-
-    flushList();
-    blocks.push(<p key={`paragraph-${index}`}>{renderInline(line)}</p>);
-  });
-
-  flushList();
-
-  return <>{blocks}</>;
-}
-
-function releaseDate(value?: string) {
+function releaseDate(value?: string | null) {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
@@ -71,6 +13,7 @@ function releaseDate(value?: string) {
 export default function GlobalUpdateDialog() {
   const {
     currentVersion,
+    channel,
     phase,
     update,
     progress,
@@ -81,6 +24,7 @@ export default function GlobalUpdateDialog() {
     dismiss,
   } = useUpdate();
 
+  const isApk = channel === "apk";
   const installing = phase === "installing";
   const checking = phase === "checking";
   const notes = update?.body?.trim();
@@ -102,7 +46,9 @@ export default function GlobalUpdateDialog() {
       : error
         ? "Pembaruan belum dapat diselesaikan."
         : update
-          ? "Versi baru siap dipasang di perangkat ini."
+          ? isApk
+            ? "Unduh berkas APK terbaru, lalu pasang di perangkat ini."
+            : "Versi baru siap dipasang di perangkat ini."
           : `Versi terpasang v${currentVersion} sudah yang terbaru.`;
 
   return (
@@ -127,7 +73,7 @@ export default function GlobalUpdateDialog() {
                 {date ? ` · Dirilis ${date}` : ""}
               </span>
             </div>
-            <span className="badge badge-brand">{installing ? "Memasang" : "Tersedia"}</span>
+            <span className="badge badge-brand">{isApk ? "Unduhan" : installing ? "Memasang" : "Tersedia"}</span>
           </div>
 
           {notes ? (
@@ -205,7 +151,7 @@ export default function GlobalUpdateDialog() {
             </button>
             <button type="button" className="btn btn-primary" onClick={() => void install()}>
               <IconDownload size={15} />
-              Perbarui Sekarang
+              {isApk ? "Unduh APK" : "Perbarui Sekarang"}
             </button>
           </>
         ) : (

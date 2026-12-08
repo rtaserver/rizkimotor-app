@@ -2,7 +2,9 @@ import { isTauri } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { isMobilePlatform } from "./platform";
+import { isNewerVersion, releaseToApkUpdate, RELEASE_API_URL, RELEASE_PAGE_URL, type ApkRelease } from "./apkUpdate";
 
 export type UpdateProgress = {
   phase: "downloading" | "installing";
@@ -16,16 +18,65 @@ export async function currentAppVersion() {
   return getVersion();
 }
 
-/** Pembaruan otomatis hanya untuk aplikasi desktop; Android diperbarui lewat APK baru. */
+/** Desktop memasang pembaruan di dalam aplikasi; Android mengunduh APK lewat browser. */
+export type UpdateChannel = "desktop" | "apk" | "none";
+
+export function updateChannel(): UpdateChannel {
+  if (!isTauri()) return "none";
+  return isMobilePlatform() ? "apk" : "desktop";
+}
+
+/** Pemeriksaan pembaruan tersedia di semua kanal aplikasi. */
 export function isUpdaterSupported() {
-  return isTauri() && !isMobilePlatform();
+  return updateChannel() !== "none";
 }
 
 export async function checkForUpdate() {
-  if (!isUpdaterSupported()) {
-    throw new Error("Pemeriksaan pembaruan hanya tersedia di aplikasi desktop.");
+  if (updateChannel() !== "desktop") {
+    throw new Error("Pemeriksaan pembaruan otomatis hanya tersedia di aplikasi desktop.");
   }
   return check({ timeout: 20_000 });
+}
+
+/**
+ * Cari rilis terbaru di GitHub untuk kanal Android. Hasil null berarti versi
+ * terpasang sudah yang terbaru.
+ */
+export async function checkApkUpdate(currentVersion: string): Promise<ApkRelease | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
+
+  try {
+    const response = await fetch(RELEASE_API_URL, {
+      headers: { Accept: "application/vnd.github+json" },
+      signal: controller.signal,
+      cache: "no-store",
+    });
+
+    if (response.status === 404) return null;
+    if (response.status === 403 || response.status === 429) {
+      throw new Error("Batas pemeriksaan GitHub tercapai. Coba lagi nanti atau buka halaman rilis.");
+    }
+    if (!response.ok) {
+      throw new Error(`GitHub membalas ${response.status}. Periksa koneksi internet lalu coba lagi.`);
+    }
+
+    const release = releaseToApkUpdate(await response.json());
+    if (!release || !isNewerVersion(release.version, currentVersion)) return null;
+    return release;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new Error("Pemeriksaan pembaruan melebihi batas waktu. Periksa koneksi internet.");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Buka tautan unduhan APK di browser perangkat. */
+export async function openApkDownload(target: { apkUrl: string | null; releaseUrl?: string | null }) {
+  await openUrl(target.apkUrl ?? target.releaseUrl ?? RELEASE_PAGE_URL);
 }
 
 export async function installUpdate(update: Update, onProgress: (progress: UpdateProgress) => void) {

@@ -11,10 +11,14 @@ import {
 import type { Update } from "@tauri-apps/plugin-updater";
 import { humanUpdateError } from "./errors";
 import {
+  checkApkUpdate,
   checkForUpdate,
   currentAppVersion,
   installUpdate,
   isUpdaterSupported,
+  openApkDownload,
+  updateChannel,
+  type UpdateChannel,
   type UpdateProgress,
 } from "./updater";
 
@@ -26,16 +30,27 @@ export type UpdatePhase =
   | "installing"
   | "error";
 
+/** Ringkasan versi baru, berlaku untuk pembaruan desktop maupun APK Android. */
+export type UpdateInfo = {
+  version: string;
+  body: string | null;
+  date: string | null;
+  /** Tautan unduhan APK; hanya terisi di Android. */
+  apkUrl: string | null;
+  releaseUrl: string | null;
+};
+
 type CheckOptions = { openDialog?: boolean };
 
 type UpdateContextValue = {
   currentVersion: string;
+  channel: UpdateChannel;
   phase: UpdatePhase;
-  update: Update | null;
+  update: UpdateInfo | null;
   progress: UpdateProgress | null;
   error: string | null;
   dialogOpen: boolean;
-  check: (options?: CheckOptions) => Promise<Update | null>;
+  check: (options?: CheckOptions) => Promise<UpdateInfo | null>;
   install: () => Promise<void>;
   dismiss: () => void;
 };
@@ -45,22 +60,25 @@ const UpdateContext = createContext<UpdateContextValue | null>(null);
 export function UpdateProvider({ children }: { children: ReactNode }) {
   const [currentVersion, setCurrentVersion] = useState("—");
   const [phase, setPhase] = useState<UpdatePhase>("idle");
-  const [update, setUpdate] = useState<Update | null>(null);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [progress, setProgress] = useState<UpdateProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
 
+  const channel = useMemo(() => updateChannel(), []);
   const mountedRef = useRef(true);
   const installingRef = useRef(false);
-  const updateRef = useRef<Update | null>(null);
+  const desktopUpdateRef = useRef<Update | null>(null);
+  const apkUpdateRef = useRef<UpdateInfo | null>(null);
+  const versionRef = useRef("—");
   const checkSeqRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      const current = updateRef.current;
-      updateRef.current = null;
+      const current = desktopUpdateRef.current;
+      desktopUpdateRef.current = null;
       void current?.close().catch(() => undefined);
     };
   }, []);
@@ -69,8 +87,9 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     if (installingRef.current) return null;
 
     const seq = ++checkSeqRef.current;
-    const previous = updateRef.current;
-    updateRef.current = null;
+    const previous = desktopUpdateRef.current;
+    desktopUpdateRef.current = null;
+    apkUpdateRef.current = null;
     setUpdate(null);
     setProgress(null);
     setError(null);
@@ -80,24 +99,60 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     if (!isUpdaterSupported()) {
       if (mountedRef.current && seq === checkSeqRef.current) {
         setPhase("error");
-        setError("Pemeriksaan pembaruan hanya tersedia di aplikasi desktop.");
+        setError("Pemeriksaan pembaruan hanya tersedia di aplikasi Rizki Motor.");
       }
       return null;
     }
 
     setPhase("checking");
     try {
+      if (channel === "apk") {
+        const version = versionRef.current === "—" ? await currentAppVersion() : versionRef.current;
+        const found = await checkApkUpdate(version);
+        if (seq !== checkSeqRef.current || !mountedRef.current) return null;
+
+        if (!found) {
+          setPhase("current");
+          return null;
+        }
+
+        const info: UpdateInfo = {
+          version: found.version,
+          body: found.notes,
+          date: found.date,
+          apkUrl: found.apkUrl,
+          releaseUrl: found.releaseUrl,
+        };
+        apkUpdateRef.current = info;
+        setUpdate(info);
+        setPhase("available");
+        if (options.openDialog) setDialogOpen(true);
+        return info;
+      }
+
       const found = await checkForUpdate();
       if (seq !== checkSeqRef.current || !mountedRef.current) {
         if (found) await found.close().catch(() => undefined);
         return null;
       }
 
-      updateRef.current = found;
-      setUpdate(found);
-      setPhase(found ? "available" : "current");
-      if (found && options.openDialog) setDialogOpen(true);
-      return found;
+      if (!found) {
+        setPhase("current");
+        return null;
+      }
+
+      const info: UpdateInfo = {
+        version: found.version,
+        body: found.body ?? null,
+        date: found.date ?? null,
+        apkUrl: null,
+        releaseUrl: null,
+      };
+      desktopUpdateRef.current = found;
+      setUpdate(info);
+      setPhase("available");
+      if (options.openDialog) setDialogOpen(true);
+      return info;
     } catch (err) {
       if (seq === checkSeqRef.current && mountedRef.current) {
         setPhase("error");
@@ -105,13 +160,15 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       }
       return null;
     }
-  }, []);
+  }, [channel]);
 
   useEffect(() => {
     let cancelled = false;
     currentAppVersion()
       .then((value) => {
-        if (!cancelled) setCurrentVersion(value);
+        if (cancelled) return;
+        versionRef.current = value;
+        setCurrentVersion(value);
       })
       .catch(() => undefined);
 
@@ -132,8 +189,25 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   }, [check]);
 
   const install = useCallback(async () => {
-    const target = updateRef.current;
-    if (!target || installingRef.current) return;
+    if (installingRef.current) return;
+
+    if (channel === "apk") {
+      const target = apkUpdateRef.current;
+      if (!target) return;
+      try {
+        await openApkDownload({ apkUrl: target.apkUrl, releaseUrl: target.releaseUrl });
+        if (mountedRef.current) setDialogOpen(false);
+      } catch (err) {
+        if (mountedRef.current) {
+          setPhase("error");
+          setError(humanUpdateError(err, "Tautan unduhan tidak bisa dibuka. Coba lagi."));
+        }
+      }
+      return;
+    }
+
+    const target = desktopUpdateRef.current;
+    if (!target) return;
 
     installingRef.current = true;
     setError(null);
@@ -145,7 +219,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         if (mountedRef.current) setProgress(next);
       });
     } catch (err) {
-      updateRef.current = null;
+      desktopUpdateRef.current = null;
       if (!mountedRef.current) return;
       setUpdate(null);
       setProgress(null);
@@ -154,7 +228,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     } finally {
       installingRef.current = false;
     }
-  }, []);
+  }, [channel]);
 
   const dismiss = useCallback(() => {
     if (!installingRef.current) setDialogOpen(false);
@@ -163,6 +237,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   const value = useMemo<UpdateContextValue>(
     () => ({
       currentVersion,
+      channel,
       phase,
       update,
       progress,
@@ -172,7 +247,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       install,
       dismiss,
     }),
-    [currentVersion, phase, update, progress, error, dialogOpen, check, install, dismiss],
+    [currentVersion, channel, phase, update, progress, error, dialogOpen, check, install, dismiss],
   );
 
   return <UpdateContext.Provider value={value}>{children}</UpdateContext.Provider>;
