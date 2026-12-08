@@ -85,6 +85,7 @@ pub fn run() {
         database::database_test,
         database::database_save,
         database::database_sync_now,
+        database::database_sync_failures,
         database::database_retry_failed,
         database::database_schema_sql,
         settings::get_settings,

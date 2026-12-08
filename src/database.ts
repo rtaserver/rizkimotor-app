@@ -13,6 +13,11 @@ export type DatabaseSyncStatus = {
  realtimeError: string | null;
 };
 
+export type SyncFailureSummary = {
+ message: string;
+ count: number;
+};
+
 export type DatabaseStatus = {
  configured: boolean;
  mode: DatabaseMode;
@@ -60,6 +65,7 @@ export const databaseApi = {
   invoke<DatabaseTestResult>("database_test", { input }),
  save: (input: DatabaseSaveInput) => invoke<DatabaseStatus>("database_save", { input }),
  syncNow: () => invoke<DatabaseStatus>("database_sync_now"),
+ syncFailures: () => invoke<SyncFailureSummary[]>("database_sync_failures"),
  retryFailed: () => invoke<DatabaseStatus>("database_retry_failed"),
  schemaSql: () => invoke<string>("database_schema_sql"),
 };

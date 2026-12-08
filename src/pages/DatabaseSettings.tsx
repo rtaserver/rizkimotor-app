@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { databaseApi, syncLabel, type DatabaseConfigView, type DatabaseStatus, type DatabaseTestResult } from "../database";
+import { databaseApi, syncLabel, type DatabaseConfigView, type DatabaseStatus, type DatabaseTestResult, type SyncFailureSummary } from "../database";
 import { humanError } from "../errors";
 import { Modal, useToast } from "../ui";
 
@@ -25,6 +25,8 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
  const [test, setTest] = useState<DatabaseTestResult | null>(null);
  const [schema, setSchema] = useState<string | null>(null);
  const [showSchema, setShowSchema] = useState(false);
+ const [syncFailures, setSyncFailures] = useState<SyncFailureSummary[] | null>(null);
+ const [loadingSyncFailures, setLoadingSyncFailures] = useState(false);
 
  const load = useCallback(async () => {
   setError(null);
@@ -144,6 +146,33 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
   }
  }
 
+ async function loadSyncFailures() {
+  setLoadingSyncFailures(true);
+  try {
+   setSyncFailures(await databaseApi.syncFailures());
+  } catch (err) {
+   toast("error", humanError(err));
+  } finally {
+   setLoadingSyncFailures(false);
+  }
+ }
+
+ async function copySyncFailures() {
+  if (!syncFailures) return;
+  if (!navigator.clipboard?.writeText) {
+   toast("error", "Clipboard tidak tersedia. Salin pesan diagnostik yang tampil.");
+   return;
+  }
+  try {
+   await navigator.clipboard.writeText(
+    syncFailures.map(({ count, message }) => `${count} event: ${message}`).join("\n"),
+   );
+   toast("success", "Diagnostik event gagal disalin.");
+  } catch (err) {
+   toast("error", humanError(err));
+  }
+ }
+
  if (!status) {
   return <section className="card card-pad"><div className="loading-row"><span className="spinner" /> Memuat database...</div></section>;
  }
@@ -181,6 +210,26 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
     {online && status.sync.pending > 0 ? <p className="small muted">{status.sync.pending} perubahan menunggu koneksi.</p> : null}
     {online && status.sync.failed > 0 ? <p className="small error">{status.sync.failed} event gagal diterapkan. Periksa bentrok kode produk, nomor telepon, atau username.</p> : null}
     {online && status.sync.lastError ? <p className="small error">{status.sync.lastError}</p> : null}
+    {online && isOwner && status.sync.failed > 0 ? (
+     <div className="stack">
+      <button type="button" className="btn btn-secondary" onClick={() => void loadSyncFailures()} disabled={loadingSyncFailures}>
+       {loadingSyncFailures ? "Memuat diagnostik..." : "Lihat diagnostik event gagal"}
+      </button>
+      {syncFailures ? (
+       <div className="stack">
+        <p className="small muted">Diagnostik sementara hanya memuat pesan error dan jumlah event, tanpa ID atau payload.</p>
+        <pre className="small" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+         {syncFailures.length
+          ? syncFailures.map(({ count, message }) => `${count} event: ${message}`).join("\n")
+          : "Tidak ada detail event gagal yang tersimpan."}
+        </pre>
+        {syncFailures.length ? (
+         <button type="button" className="btn btn-secondary" onClick={() => void copySyncFailures()}>Salin diagnostik</button>
+        ) : null}
+       </div>
+      ) : null}
+     </div>
+    ) : null}
 
     <div className="action-row db-actions">
      {online && isOwner ? (

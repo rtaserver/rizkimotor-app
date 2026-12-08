@@ -704,6 +704,44 @@ pub fn database_sync_now(state: State<AppState>) -> Result<DatabaseStatus, Strin
     status_from(&state)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncFailureSummary {
+    pub message: String,
+    pub count: i64,
+}
+
+fn sync_failure_summaries(
+    conn: &rusqlite::Connection,
+) -> rusqlite::Result<Vec<SyncFailureSummary>> {
+    let mut statement = conn.prepare(
+        "SELECT message, COUNT(*) FROM sync_errors GROUP BY message ORDER BY COUNT(*) DESC, message ASC",
+    )?;
+    statement
+        .query_map([], |row| {
+            Ok(SyncFailureSummary {
+                message: row.get(0)?,
+                count: row.get(1)?,
+            })
+        })?
+        .collect()
+}
+
+#[tauri::command]
+pub fn database_sync_failures(state: State<AppState>) -> Result<Vec<SyncFailureSummary>, String> {
+    is_setup_or_owner(&state)?;
+    let cfg = state
+        .database
+        .lock()
+        .map_err(|_| "Konfigurasi database tidak tersedia.")?
+        .clone();
+    if !cfg.is_online() {
+        return Err("Mode database masih lokal.".into());
+    }
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    sync_failure_summaries(&conn).map_err(|e| e.to_string())
+}
+
 /// Menjalankan sinkronisasi latar belakang tanpa memblokir UI.
 pub fn start_sync(app: AppHandle) {
     std::thread::spawn(move || {
@@ -753,6 +791,34 @@ pub fn start_sync(app: AppHandle) {
 mod tests {
     use super::*;
     use base64::Engine;
+
+    #[test]
+    fn sync_failure_summaries_group_messages_without_event_details() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        sync::init_schema(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO sync_errors (event_id, message) VALUES
+                ('evt-1', 'UNIQUE constraint failed: products.code'),
+                ('evt-2', 'UNIQUE constraint failed: products.code'),
+                ('evt-3', 'UNIQUE constraint failed: customers.phone')",
+            [],
+        )
+        .unwrap();
+
+        let summaries = sync_failure_summaries(&conn).unwrap();
+
+        assert_eq!(summaries.len(), 2);
+        assert_eq!(
+            summaries[0].message,
+            "UNIQUE constraint failed: products.code"
+        );
+        assert_eq!(summaries[0].count, 2);
+        assert_eq!(
+            summaries[1].message,
+            "UNIQUE constraint failed: customers.phone"
+        );
+        assert_eq!(summaries[1].count, 1);
+    }
 
     #[test]
     fn validates_urls() {
