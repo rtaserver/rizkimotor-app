@@ -568,9 +568,9 @@ mod tests {
     fn receipt(width: u16) -> Receipt {
         Receipt {
             logo: false,
-            store_name: "Rizki Motor".into(),
-            store_address: "Jl. Raya No. 1".into(),
-            store_phone: "0812".into(),
+            store_name: "RIZKI MOTOR".into(),
+            store_address: "Kp. Rancapasung - RT01/RW07".into(),
+            store_phone: "085697734978".into(),
             footer: "Terima kasih".into(),
             invoice: "INV-20260101-0001".into(),
             date: "01/01/2026 10:00".into(),

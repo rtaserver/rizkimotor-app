@@ -10,8 +10,16 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
         "CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS store_profile (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            store_name TEXT NOT NULL DEFAULT 'RIZKI MOTOR',
+            store_address TEXT NOT NULL DEFAULT '',
+            store_phone TEXT NOT NULL DEFAULT '',
+            receipt_footer TEXT NOT NULL DEFAULT 'Terima kasih atas kunjungan Anda'
         );",
-    )
+    )?;
+    migrate_store_profile(conn)
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -38,7 +46,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            store_name: "Rizki Motor".into(),
+            store_name: "RIZKI MOTOR".into(),
             store_address: String::new(),
             store_phone: String::new(),
             receipt_footer: "Terima kasih atas kunjungan Anda".into(),
@@ -55,17 +63,80 @@ impl Default for Settings {
     }
 }
 
+fn has_custom_store_info(settings: &Settings) -> bool {
+    let defaults = Settings::default();
+    !settings
+        .store_name
+        .trim()
+        .eq_ignore_ascii_case(&defaults.store_name)
+        || !settings.store_address.trim().is_empty()
+        || !settings.store_phone.trim().is_empty()
+        || settings.receipt_footer.trim() != defaults.receipt_footer
+}
+
+fn migrate_store_profile(conn: &Connection) -> rusqlite::Result<()> {
+    let legacy: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            params![KEY],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(json) = legacy
+        && let Ok(settings) = serde_json::from_str::<Settings>(&json)
+        && has_custom_store_info(&settings)
+    {
+        conn.execute(
+            "INSERT OR IGNORE INTO store_profile
+             (id, store_name, store_address, store_phone, receipt_footer)
+             VALUES (1, ?1, ?2, ?3, ?4)",
+            params![
+                settings.store_name,
+                settings.store_address,
+                settings.store_phone,
+                settings.receipt_footer
+            ],
+        )?;
+    }
+    Ok(())
+}
+
 pub fn load(conn: &Connection) -> Settings {
-    conn.query_row(
-        "SELECT value FROM settings WHERE key = ?1",
-        params![KEY],
-        |r| r.get::<_, String>(0),
-    )
-    .optional()
-    .ok()
-    .flatten()
-    .and_then(|json| serde_json::from_str::<Settings>(&json).ok())
-    .unwrap_or_default()
+    let mut settings = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            params![KEY],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
+        .and_then(|json| serde_json::from_str::<Settings>(&json).ok())
+        .unwrap_or_default();
+    let profile = conn
+        .query_row(
+            "SELECT store_name, store_address, store_phone, receipt_footer
+             FROM store_profile WHERE id = 1",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            },
+        )
+        .optional()
+        .ok()
+        .flatten();
+    if let Some((store_name, store_address, store_phone, receipt_footer)) = profile {
+        settings.store_name = store_name;
+        settings.store_address = store_address;
+        settings.store_phone = store_phone;
+        settings.receipt_footer = receipt_footer;
+    }
+    settings
 }
 
 fn save(conn: &Connection, settings: &Settings) -> Result<(), String> {
@@ -76,6 +147,32 @@ fn save(conn: &Connection, settings: &Settings) -> Result<(), String> {
         params![KEY, json],
     )
     .map_err(|e| e.to_string())?;
+    let has_shared_profile: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM store_profile WHERE id = 1)",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if has_shared_profile || has_custom_store_info(settings) {
+        conn.execute(
+            "INSERT INTO store_profile
+             (id, store_name, store_address, store_phone, receipt_footer)
+             VALUES (1, ?1, ?2, ?3, ?4)
+             ON CONFLICT(id) DO UPDATE SET
+                 store_name = excluded.store_name,
+                 store_address = excluded.store_address,
+                 store_phone = excluded.store_phone,
+                 receipt_footer = excluded.receipt_footer",
+            params![
+                settings.store_name,
+                settings.store_address,
+                settings.store_phone,
+                settings.receipt_footer
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -168,11 +265,37 @@ mod tests {
         conn
     }
 
+    fn sync_test_db() -> (Connection, crate::database::DatabaseConfig) {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::auth::init_schema(&conn).unwrap();
+        crate::products::init_schema(&conn).unwrap();
+        init_schema(&conn).unwrap();
+        crate::customers::init_schema(&conn).unwrap();
+        crate::sales::init_schema(&conn).unwrap();
+        crate::debts::init_schema(&conn).unwrap();
+        crate::purchases::init_schema(&conn).unwrap();
+        crate::sync::init_schema(&conn).unwrap();
+
+        let cfg = crate::database::DatabaseConfig {
+            mode: "supabase".into(),
+            supabase_url: "https://example.supabase.co".into(),
+            supabase_key: "test".into(),
+            store_id: "11111111-1111-4111-8111-111111111111".into(),
+            store_name: "Test".into(),
+            device_id: "22222222-2222-4222-8222-222222222222".into(),
+            device_name: "Test Device".into(),
+            device_code: "001".into(),
+            configured: true,
+            joined: false,
+        };
+        (conn, cfg)
+    }
+
     #[test]
     fn defaults_when_nothing_saved() {
         let conn = test_db();
         let s = load(&conn);
-        assert_eq!(s.store_name, "Rizki Motor");
+        assert_eq!(s.store_name, "RIZKI MOTOR");
         assert_eq!(s.paper_width, 58);
     }
 
@@ -180,17 +303,120 @@ mod tests {
     fn settings_roundtrip_and_overwrite() {
         let conn = test_db();
         let s = Settings {
-            store_name: "Rizki Motor Cabang 2".into(),
+            store_name: "Toko Uji".into(),
             printer_mode: "network".into(),
             printer_ip: "10.0.0.9".into(),
             ..Default::default()
         };
         save(&conn, &s).unwrap();
         let loaded = load(&conn);
-        assert_eq!(loaded.store_name, "Rizki Motor Cabang 2");
+        assert_eq!(loaded.store_name, "Toko Uji");
         assert_eq!(loaded.printer_ip, "10.0.0.9");
         save(&conn, &Settings::default()).unwrap();
-        assert_eq!(load(&conn).store_name, "Rizki Motor");
+        assert_eq!(load(&conn).store_name, Settings::default().store_name);
+    }
+
+    #[test]
+    fn existing_store_info_is_migrated_to_shared_profile() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );",
+        )
+        .unwrap();
+        let legacy = Settings {
+            store_name: "Toko Uji".into(),
+            store_address: "Jl. Contoh 1".into(),
+            store_phone: "0800000000".into(),
+            ..Default::default()
+        };
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)",
+            params![KEY, serde_json::to_string(&legacy).unwrap()],
+        )
+        .unwrap();
+
+        init_schema(&conn).unwrap();
+
+        let loaded = load(&conn);
+        assert_eq!(loaded.store_name, "Toko Uji");
+        assert_eq!(loaded.store_address, "Jl. Contoh 1");
+        assert_eq!(loaded.store_phone, "0800000000");
+    }
+
+    #[test]
+    fn existing_default_store_name_is_not_migrated_as_custom_info() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );",
+        )
+        .unwrap();
+        let legacy = Settings {
+            store_name: "Rizki Motor".into(),
+            ..Default::default()
+        };
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)",
+            params![KEY, serde_json::to_string(&legacy).unwrap()],
+        )
+        .unwrap();
+
+        init_schema(&conn).unwrap();
+
+        let profile_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM store_profile", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(profile_count, 0);
+    }
+
+    #[test]
+    fn saving_store_information_creates_sync_event() {
+        let (conn, cfg) = sync_test_db();
+        crate::sync::prepare(&conn, &cfg).unwrap();
+        let settings = Settings {
+            store_name: "Toko Uji".into(),
+            store_address: "Jl. Contoh 1".into(),
+            store_phone: "0800000000".into(),
+            ..Default::default()
+        };
+
+        save(&conn, &settings).unwrap();
+
+        let event: Option<(String, String)> = conn
+            .query_row(
+                "SELECT entity, payload FROM sync_outbox LIMIT 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .unwrap();
+        let (entity, payload) = event.expect("saving store information should queue a sync event");
+        assert_eq!(entity, "store_profile");
+        assert!(payload.contains("\"store_name\":\"Toko Uji\""));
+        assert!(payload.contains("\"store_address\":\"Jl. Contoh 1\""));
+        assert!(payload.contains("\"store_phone\":\"0800000000\""));
+    }
+
+    #[test]
+    fn saving_default_store_info_does_not_create_sync_event() {
+        let (conn, cfg) = sync_test_db();
+        crate::sync::prepare(&conn, &cfg).unwrap();
+
+        save(&conn, &Settings::default()).unwrap();
+
+        let profile_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM store_profile", [], |row| row.get(0))
+            .unwrap();
+        let outbox_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sync_outbox", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(profile_count, 0);
+        assert_eq!(outbox_count, 0);
     }
 
     #[test]

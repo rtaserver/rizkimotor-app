@@ -321,6 +321,7 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
       <div className="stack" style={{ gap: "0.8rem" }}>
         <section className="card card-pad">
           <h3 className="section-title" style={{ marginBottom: "0.7rem" }}><IconSettings size={14} /> Informasi Toko</h3>
+          <p className="small muted">Informasi ini disinkronkan ke perangkat lain dalam toko yang sama saat database online.</p>
           <div className="form-grid">
             <label className="field">
               <span>Nama toko</span>
@@ -464,7 +465,7 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
           <div className="switch-row" style={{ maxWidth: 520 }}>
             <div>
               <strong style={{ fontSize: "0.78rem", display: "block" }}>Logo di struk</strong>
-              <span className="small muted">Cetak logo Rizki Motor di bagian atas setiap struk.</span>
+              <span className="small muted">Cetak logo RIZKI MOTOR di bagian atas setiap struk.</span>
             </div>
             <button
               type="button"

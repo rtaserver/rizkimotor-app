@@ -99,7 +99,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     if (!isUpdaterSupported()) {
       if (mountedRef.current && seq === checkSeqRef.current) {
         setPhase("error");
-        setError("Pemeriksaan pembaruan hanya tersedia di aplikasi Rizki Motor.");
+        setError("Pemeriksaan pembaruan hanya tersedia di aplikasi RIZKI MOTOR.");
       }
       return null;
     }

@@ -5,6 +5,10 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+### Diperbaiki
+
+- **Informasi toko kini tersinkron antarperangkat.** Nama, alamat, telepon, dan footer struk disimpan sebagai profil toko bersama; pengaturan printer tetap lokal per perangkat.
+
 ## [0.9.4] - 2026-12-08
 
 ### Ditambahkan

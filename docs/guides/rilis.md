@@ -2,7 +2,7 @@
 
 Membuat versi baru, memasang APK, dan mengirim pembaruan ke perangkat yang sudah terpasang.
 
-Rilis hanya menyentuh berkas yang diunggah ke GitHub. Data toko tetap di perangkat masing-masing; lihat [sinkronisasi](../learn/README.md#sinkronisasi).
+Rilis hanya mengganti aplikasi; database SQLite lokal tiap perangkat tetap tersimpan. Dalam mode Supabase, perubahan data disinkronkan antarperangkat; lihat [sinkronisasi](../learn/README.md#sinkronisasi).
 
 Changelog lengkap ada di [`CHANGELOG.md`](../../CHANGELOG.md), mengikuti format Keep a Changelog dan Semantic Versioning.
 

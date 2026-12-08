@@ -48,7 +48,7 @@ const stockBadge = (product: Product) => {
   };
 };
 
-const defaultStore: StoreInfo = { name: "Rizki Motor", address: "", phone: "" };
+const defaultStore: StoreInfo = { name: "RIZKI MOTOR", address: "", phone: "" };
 const storeFromSettings = (settings: Settings | null): StoreInfo =>
   settings
     ? { name: settings.storeName, address: settings.storeAddress, phone: settings.storePhone }

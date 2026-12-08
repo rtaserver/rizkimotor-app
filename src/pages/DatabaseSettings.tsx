@@ -202,6 +202,7 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
      {online ? <div><span>Realtime</span><strong className={realtimeClass}>{realtimeLabel}</strong></div> : null}
      <div><span>Sinkron terakhir</span><strong>{online ? when(status.sync.lastSync) : "—"}</strong></div>
      <div><span>Perangkat</span><strong>{status.deviceName}</strong></div>
+     <div><span>Kode perangkat</span><strong className="mono">{status.deviceCode || "—"}</strong></div>
      {isOwner ? (
       <div><span>ID toko</span><strong className="mono">{status.storeId || "Belum dibuat"}</strong></div>
      ) : null}

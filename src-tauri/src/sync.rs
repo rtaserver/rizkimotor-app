@@ -45,6 +45,16 @@ struct TableSpec {
 
 const TABLES: &[TableSpec] = &[
     TableSpec {
+        name: "store_profile",
+        columns: &[
+            "id",
+            "store_name",
+            "store_address",
+            "store_phone",
+            "receipt_footer",
+        ],
+    },
+    TableSpec {
         name: "users",
         columns: &[
             "id",
@@ -1359,6 +1369,49 @@ mod tests {
             .query_row("SELECT name FROM products WHERE id = 99", [], |r| r.get(0))
             .unwrap();
         assert_eq!(name, "Ban");
+    }
+
+    #[test]
+    fn remote_store_profile_event_updates_settings() {
+        let conn = connection();
+        let cfg = config();
+        prepare(&conn, &cfg).unwrap();
+        let local_settings = crate::settings::Settings {
+            printer_mode: "network".into(),
+            printer_ip: "10.0.0.9".into(),
+            ..Default::default()
+        };
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('app', ?1)",
+            params![serde_json::to_string(&local_settings).unwrap()],
+        )
+        .unwrap();
+        let event = RemoteEvent {
+            id: "evt-store-profile".into(),
+            entity: "store_profile".into(),
+            op: "upsert".into(),
+            payload: json!({
+                "id": 1,
+                "store_name": "Toko Uji",
+                "store_address": "Jl. Contoh 1",
+                "store_phone": "0800000000",
+                "receipt_footer": "Terima kasih"
+            }),
+            device_id: "other-device".into(),
+            server_at: "2026-12-08T10:00:00Z".into(),
+        };
+
+        assert_eq!(apply_events(&conn, &cfg, &[event], None).unwrap(), 1);
+        let settings = crate::settings::load(&conn);
+        assert_eq!(settings.store_name, "Toko Uji");
+        assert_eq!(settings.store_address, "Jl. Contoh 1");
+        assert_eq!(settings.store_phone, "0800000000");
+        assert_eq!(settings.receipt_footer, "Terima kasih");
+        assert_eq!(settings.printer_ip, "10.0.0.9");
+        let outbox: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sync_outbox", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(outbox, 0);
     }
 
     #[test]

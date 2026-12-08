@@ -5,6 +5,7 @@ use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
+use std::process::Command;
 use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 
@@ -50,7 +51,7 @@ impl DatabaseConfig {
             store_id: String::new(),
             store_name: String::new(),
             device_id: uuid::Uuid::new_v4().to_string(),
-            device_name: default_device_name(),
+            device_name: detected_device_name().unwrap_or_else(|| "Perangkat ini".into()),
             device_code: format!("{:03}", random_slot()),
             configured: false,
             joined: false,
@@ -58,6 +59,10 @@ impl DatabaseConfig {
     }
 
     pub fn normalize(&mut self) {
+        self.normalize_with_device_name(detected_device_name());
+    }
+
+    fn normalize_with_device_name(&mut self, detected_name: Option<String>) {
         self.mode = if self.mode == "supabase" {
             "supabase".into()
         } else {
@@ -73,8 +78,10 @@ impl DatabaseConfig {
         if self.device_id.trim().is_empty() {
             self.device_id = uuid::Uuid::new_v4().to_string();
         }
-        if self.device_name.trim().is_empty() {
-            self.device_name = default_device_name();
+        if let Some(name) = detected_name {
+            self.device_name = name;
+        } else if self.device_name.trim().is_empty() {
+            self.device_name = "Perangkat ini".into();
         }
         if self.device_code.trim().is_empty() {
             self.device_code = format!("{:03}", random_slot());
@@ -82,10 +89,53 @@ impl DatabaseConfig {
     }
 }
 
-fn default_device_name() -> String {
-    std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "Perangkat ini".into())
+fn format_device_name(
+    manufacturer: Option<&str>,
+    model: Option<&str>,
+    hostname: Option<&str>,
+) -> Option<String> {
+    let manufacturer = manufacturer
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let model = model.map(str::trim).filter(|value| !value.is_empty());
+    let hostname = hostname.map(str::trim).filter(|value| !value.is_empty());
+
+    match (manufacturer, model) {
+        (Some(manufacturer), Some(model)) => Some(format!("{manufacturer} {model}")),
+        (Some(manufacturer), None) => Some(manufacturer.to_string()),
+        (None, Some(model)) => Some(model.to_string()),
+        (None, None) => hostname.map(str::to_string),
+    }
+}
+
+fn command_output(command: &str, args: &[&str]) -> Option<String> {
+    let output = Command::new(command).args(args).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let value = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (!value.is_empty()).then_some(value)
+}
+
+#[cfg(target_os = "android")]
+fn detected_device_name() -> Option<String> {
+    let manufacturer = command_output("/system/bin/getprop", &["ro.product.manufacturer"]);
+    let model = command_output("/system/bin/getprop", &["ro.product.model"]);
+    format_device_name(manufacturer.as_deref(), model.as_deref(), None)
+}
+
+#[cfg(not(target_os = "android"))]
+fn detected_device_name() -> Option<String> {
+    let hostname = std::env::var("COMPUTERNAME")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            std::env::var("HOSTNAME")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        })
+        .or_else(|| command_output("hostname", &[]));
+    format_device_name(None, None, hostname.as_deref())
 }
 
 fn random_slot() -> u16 {
@@ -95,17 +145,33 @@ fn random_slot() -> u16 {
 
 /// Memuat konfigurasi database. Instalasi lama otomatis memakai mode lokal.
 pub fn load_or_create(path: &Path, has_users: bool) -> Result<DatabaseConfig, String> {
-    let mut cfg = if path.exists() {
+    let existed = path.exists();
+    let mut cfg = if existed {
         let raw = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
         serde_json::from_str::<DatabaseConfig>(&raw)
             .map_err(|e| format!("Konfigurasi database rusak: {e}"))?
     } else {
         DatabaseConfig::blank()
     };
+    let original = if existed {
+        Some(serde_json::to_value(&cfg).map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
     cfg.normalize();
-    if !path.exists() && has_users {
+    if has_users && !cfg.configured {
         cfg.configured = true;
-        cfg.mode = "local".into();
+        if !cfg.is_online() {
+            cfg.mode = "local".into();
+        }
+    }
+    if let Some(original) = original {
+        let normalized = serde_json::to_value(&cfg).map_err(|e| e.to_string())?;
+        if original != normalized {
+            save_to_path(path, &cfg)?;
+        }
+    }
+    if !existed {
         save_to_path(path, &cfg)?;
     }
     Ok(cfg)
@@ -136,6 +202,7 @@ pub struct DatabaseStatus {
     pub store_name: String,
     pub device_id: String,
     pub device_name: String,
+    pub device_code: String,
     pub supabase_url: String,
     pub has_key: bool,
     pub joined: bool,
@@ -190,6 +257,7 @@ fn status_from(state: &AppState) -> Result<DatabaseStatus, String> {
         store_name: cfg.store_name,
         device_id: cfg.device_id,
         device_name: cfg.device_name,
+        device_code: cfg.device_code,
         supabase_url: cfg.supabase_url,
         has_key: !cfg.supabase_key.is_empty(),
         joined: cfg.joined,
@@ -896,10 +964,75 @@ mod tests {
     fn fresh_install_needs_setup() {
         let path =
             std::env::temp_dir().join(format!("rizkimotor-db-{}.json", uuid::Uuid::new_v4()));
-        let cfg = load_or_create(&path, false).unwrap();
-        assert!(!cfg.configured);
-        assert_eq!(cfg.mode, "local");
-        assert!(!path.exists());
+        let first = load_or_create(&path, false).unwrap();
+        assert!(!first.configured);
+        assert_eq!(first.mode, "local");
+        assert!(path.exists());
+
+        let second = load_or_create(&path, false).unwrap();
+        assert_eq!(second.device_id, first.device_id);
+        assert_eq!(second.device_code, first.device_code);
+        assert_eq!(second.device_name, first.device_name);
+
+        let after_setup = load_or_create(&path, true).unwrap();
+        assert!(after_setup.configured);
+        assert_eq!(after_setup.device_id, first.device_id);
+        assert_eq!(after_setup.device_code, first.device_code);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn device_name_uses_manufacturer_and_model_or_hostname() {
+        assert_eq!(
+            format_device_name(Some(" Samsung "), Some(" SM-A546E "), Some("old-host")),
+            Some("Samsung SM-A546E".into())
+        );
+        assert_eq!(
+            format_device_name(None, None, Some(" DESKTOP-01 ")),
+            Some("DESKTOP-01".into())
+        );
+        assert_eq!(format_device_name(None, None, Some("  ")), None);
+    }
+
+    #[test]
+    fn refreshing_detected_name_preserves_device_code() {
+        let mut cfg = DatabaseConfig::blank();
+        cfg.device_name = "old-host".into();
+        cfg.device_code = "072".into();
+
+        cfg.normalize_with_device_name(Some("Samsung SM-A546E".into()));
+
+        assert_eq!(cfg.device_name, "Samsung SM-A546E");
+        assert_eq!(cfg.device_code, "072");
+    }
+
+    #[test]
+    fn generated_device_identity_is_persisted_for_existing_config() {
+        let path =
+            std::env::temp_dir().join(format!("rizkimotor-db-{}.json", uuid::Uuid::new_v4()));
+        std::fs::write(
+            &path,
+            serde_json::json!({
+                "mode": "local",
+                "device_id": "",
+                "device_name": "",
+                "device_code": "",
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let first = load_or_create(&path, false).unwrap();
+        let persisted: DatabaseConfig =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+
+        assert_eq!(persisted.device_id, first.device_id);
+        assert_eq!(persisted.device_name, first.device_name);
+        assert_eq!(persisted.device_code, first.device_code);
+
+        let second = load_or_create(&path, false).unwrap();
+        assert_eq!(second.device_code, first.device_code);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

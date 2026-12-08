@@ -138,7 +138,7 @@ export default function Dashboard({ user, onLogout, onUserChange }: Props) {
       ) : null}
       <aside id="app-sidebar" className={`sidebar ${menuOpen ? "open" : ""}`} aria-label="Menu utama">
         <div className="sidebar-head">
-          <img className="brand-logo" src={logo} alt="Rizki Motor" />
+          <img className="brand-logo" src={logo} alt="RIZKI MOTOR" />
           <div className="brand-text">
             <strong>RIZKI MOTOR</strong>
             <span>POS &amp; Stok Bengkel</span>

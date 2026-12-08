@@ -146,7 +146,7 @@ export function DatabaseSetupPage({ onDone }: Props) {
         )}
         <label>
          Nama toko (opsional)
-         <input value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder="Rizki Motor" />
+         <input value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder="RIZKI MOTOR" />
         </label>
         <div className="db-test-row">
          <button type="button" className="btn" onClick={runTest} disabled={busy || !url.trim() || !key.trim()}>

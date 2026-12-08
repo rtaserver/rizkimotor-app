@@ -76,7 +76,7 @@ const users: any[] = [
 ];
 
 const settings: any = {
-  storeName: "Rizki Motor",
+  storeName: "RIZKI MOTOR",
   storeAddress: "Jl. Raya Motor No. 88, Bandung",
   storePhone: "0812-3456-7890",
   receiptFooter: "Terima kasih, semoga motornya tetap awet!",
@@ -190,7 +190,7 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
     case "database_status":
       return {
         configured: true, mode: "local", storeId: "", storeName: "", deviceId: "dev-device",
-        deviceName: "Dev Device", supabaseUrl: "", hasKey: false, joined: false,
+        deviceName: "Dev Device", deviceCode: "123", supabaseUrl: "", hasKey: false, joined: false,
         sync: { state: "local", lastSync: null, pending: 0, failed: 0, lastError: null, schemaReady: false, realtime: "off", realtimeError: null },
       };
     case "database_config":
@@ -630,7 +630,7 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
     }
     case "save_report_csv": {
       const name = String(a.fileName ?? "Laporan.csv");
-      return `C:\\Users\\Public\\Documents\\Rizki Motor\\Laporan\\${name}`;
+      return `C:\\Users\\Public\\Documents\\RIZKI MOTOR\\Laporan\\${name}`;
     }
     case "open_report_folder": return null;
  case "get_settings": return settings;

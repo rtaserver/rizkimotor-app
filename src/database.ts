@@ -25,6 +25,7 @@ export type DatabaseStatus = {
  storeName: string;
  deviceId: string;
  deviceName: string;
+ deviceCode: string;
  supabaseUrl: string;
  hasKey: boolean;
  joined: boolean;

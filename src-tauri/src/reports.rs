@@ -343,7 +343,7 @@ fn reports_dir(_state: &AppState) -> Result<PathBuf, String> {
         .or_else(|_| std::env::var("HOME"))
         .map_err(|_| "Folder pengguna tidak ditemukan.".to_string())?;
     let documents = Path::new(&home).join("Documents");
-    let preferred = documents.join("Rizki Motor").join("Laporan");
+    let preferred = documents.join("RIZKI MOTOR").join("Laporan");
     if std::fs::create_dir_all(&preferred).is_ok() {
         return Ok(preferred);
     }

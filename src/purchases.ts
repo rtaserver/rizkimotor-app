@@ -169,7 +169,7 @@ export function printPurchaseOrder(order: PurchaseOrder, store: StoreInfo) {
   <body>
     <header class="head">
       <div class="store">
-        <strong>${escapeHtml(store.name || "Rizki Motor")}</strong>
+        <strong>${escapeHtml(store.name || "RIZKI MOTOR")}</strong>
         ${store.address.trim() ? `<p>${escapeHtml(store.address)}</p>` : ""}
         ${store.phone.trim() ? `<p>Telp: ${escapeHtml(store.phone)}</p>` : ""}
       </div>
@@ -221,7 +221,7 @@ export function printPurchaseOrder(order: PurchaseOrder, store: StoreInfo) {
     <div class="sign">
       <div>
         <span>Hormat kami,</span>
-        <strong>${escapeHtml(store.name || "Rizki Motor")}</strong>
+        <strong>${escapeHtml(store.name || "RIZKI MOTOR")}</strong>
         <div class="line">Nama &amp; tanda tangan</div>
       </div>
       <div>
@@ -233,7 +233,7 @@ export function printPurchaseOrder(order: PurchaseOrder, store: StoreInfo) {
 
     <div class="foot">
       <span>Dicetak ${escapeHtml(printedAt)}</span>
-      <span>Rizki Motor POS</span>
+      <span>RIZKI MOTOR POS</span>
     </div>
   </body></html>`;
 

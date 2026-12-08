@@ -66,7 +66,8 @@ RLS memakai header `x-store-id` sebagai kapabilitas toko. Siapa pun yang memilik
 - Proyek Supabase paket gratis dijeda setelah sekitar seminggu tanpa aktivitas. Selama dijeda, sinkronisasi berhenti dan data baru tetap tersimpan di SQLite perangkat; pulihkan proyek dari dashboard Supabase. Paket gratis hanya dapat dipulihkan dalam batas waktu yang ditentukan Supabase, jadi jadwalkan cadangan data.
 - Log event tidak dibersihkan otomatis. Untuk toko yang sangat ramai, arsipkan event lama secara berkala dengan contoh SQL di bagian 6 agar tabel tidak terus membesar.
 - Kiriman dibatasi sekitar 1,5 MB per batch. Jika Supabase menolak body dengan HTTP 413, aplikasi mengirim ulang tanpa kolom `image`/`avatar` agar data lain tetap tersinkron; foto yang sangat besar tidak ikut ke perangkat lain.
-- Pengaturan printer dan preferensi lokal lain tetap disimpan per perangkat dan tidak disinkronkan. Nama/alamat toko di struk perlu diatur di setiap perangkat.
+- Nama, alamat, telepon, dan footer struk disinkronkan sebagai profil toko bersama pada perangkat yang memakai ID toko yang sama. Pengaturan printer dan preferensi perangkat lainnya tetap lokal.
+- Informasi toko non-default yang sudah tersimpan di versi lama dimigrasikan ke profil bersama saat aplikasi dibuka; perangkat perlu memakai versi aplikasi yang mendukung sinkronisasi profil toko.
 - Skema ini hanya event log. Jangan mengubah tabel `rizkimotor_events` secara manual saat aplikasi berjalan.
 
 ## 6. Membersihkan event lama

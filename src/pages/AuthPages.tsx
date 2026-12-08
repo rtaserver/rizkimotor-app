@@ -22,7 +22,7 @@ function AuthCard({
             <img className="brand-logo" src={logo} alt="" />
             <div>
               <strong>RIZKI MOTOR</strong>
-              <span>Point of Sale · Bengkel</span>
+              <span>Bengkel Motor dan Spare Part</span>
             </div>
           </div>
           <div className="auth-card-head">

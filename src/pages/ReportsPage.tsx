@@ -35,7 +35,7 @@ const PRESETS: { key: ReportPreset; label: string; hint: string }[] = [
 ];
 
 const initial = presetRange("month");
-const FALLBACK_STORE = { name: "Rizki Motor", address: "", phone: "" };
+const FALLBACK_STORE = { name: "RIZKI MOTOR", address: "", phone: "" };
 
 async function withAllRows(report: SalesReport) {
  if (!report.truncated) return report;

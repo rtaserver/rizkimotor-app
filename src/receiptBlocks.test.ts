@@ -6,7 +6,7 @@ import type { Sale } from "./sales";
 import type { Settings } from "./settings";
 
 const settings: Settings = {
-  storeName: "  Rizki Motor  ",
+  storeName: "  RIZKI MOTOR  ",
   storeAddress: "Jl. Merdeka 1",
   storePhone: "0812-3456",
   receiptFooter: "",
@@ -73,7 +73,7 @@ describe("saleReceiptBlocks", () => {
     const store = blocks[0];
     expect(store.kind).toBe("store");
     if (store.kind !== "store") return;
-    expect(store.name).toBe("Rizki Motor");
+    expect(store.name).toBe("RIZKI MOTOR");
     expect(store.details).toEqual(["Jl. Merdeka 1", "Telp 0812-3456"]);
 
     const rows = anyRows(blocks);

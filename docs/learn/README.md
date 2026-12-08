@@ -150,6 +150,8 @@ Perangkat baru yang bergabung menerima **snapshot** awal berisi seluruh data tok
 
 ID baris memakai slot perangkat 12-bit ditambah bagian acak 39-bit. Nomor yang dibuat otomatis juga memuat kode perangkat: invoice `INV-251205-0001-001`, kode produk `RM-001-0001`, dan surat pesanan `PO-20251205-001-0001`.
 
+Kode perangkat dibuat dan disimpan oleh aplikasi untuk setiap instalasi, bukan diambil dari IMEI, serial number, atau Android ID. Nama perangkat Android memakai pabrikan dan model; desktop memakai nama host.
+
 Event diterapkan dengan `INSERT ... ON CONFLICT(id) DO UPDATE`, sehingga operasi yang terkirim dua kali tidak menggandakan baris.
 </details>
 
