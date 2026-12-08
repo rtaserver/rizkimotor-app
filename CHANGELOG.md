@@ -8,6 +8,12 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 ### Diperbaiki
 
 - **Informasi toko kini tersinkron antarperangkat.** Nama, alamat, telepon, dan footer struk disimpan sebagai profil toko bersama; pengaturan printer tetap lokal per perangkat.
+- **Nomor invoice tidak lagi bentrok.** Nomor urut hari ini melewati nomor yang sudah terpakai, sehingga transaksi tidak gagal dengan galat UNIQUE setelah riwayat penjualan direset atau ada nomor yang hilang.
+- **Draft transaksi terlindungi antar kasir.** Kasir hanya dapat menghapus draft miliknya sendiri; manajer tetap dapat merapikan semua draft. Mencetak struk dan membuka detail transaksi kasir lain juga ditolak untuk peran Pegawai.
+- **Menghapus produk tidak lagi merusak daftar belanja.** Produk yang masih dipakai di daftar belanja yang belum diterima ditolak dengan pesan jelas, dan tautan produk pada pesanan yang sudah diterima dilepas agar foreign key tetap sah.
+- **Tombol "Buka folder" laporan bekerja di macOS dan Linux.** Perintah pembuka folder mengikuti sistem operasi, dan folder cadangan memakai folder data aplikasi, bukan `APPDATA` yang hanya ada di Windows.
+- **Printer bawaan mengikuti sistem operasi.** macOS dan Linux memakai mode printer jaringan, dan pilihan "Printer Windows" hanya tampil di Windows.
+- **Tema awal mengikuti preferensi sistem.** Tema yang sudah ditetapkan skrip di `index.html` dipakai React, sehingga tidak ada kedipan terang/gelap saat aplikasi dibuka.
 
 ## [0.9.4] - 2026-12-08
 

@@ -698,6 +698,16 @@ pub fn delete_product(state: State<AppState>, id: i64) -> Result<(), String> {
     remove_product(&mut conn, id)
 }
 
+fn table_exists(conn: &Connection, name: &str) -> bool {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+        params![name],
+        |r| r.get::<_, i64>(0),
+    )
+    .map(|found| found != 0)
+    .unwrap_or(false)
+}
+
 fn remove_product(conn: &mut Connection, id: i64) -> Result<(), String> {
     get_product(conn, id)?;
     let used: i64 = conn
@@ -712,7 +722,34 @@ fn remove_product(conn: &mut Connection, id: i64) -> Result<(), String> {
             "Produk sudah pernah terjual sehingga tidak bisa dihapus. Nonaktifkan saja.".into(),
         );
     }
+    // Daftar belanja menyimpan product_id. Jika produknya dihapus, pesanan itu
+    // tidak bisa lagi diterima karena stok barang datang tidak punya tujuan.
+    let has_purchase_lines =
+        table_exists(conn, "purchase_order_items") && table_exists(conn, "purchase_orders");
+    if has_purchase_lines {
+        let pending: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM purchase_order_items i
+                 JOIN purchase_orders p ON p.id = i.purchase_id
+                 WHERE i.product_id = ?1 AND p.status <> 'RECEIVED'",
+                params![id],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if pending > 0 {
+            return Err("Produk ini masih dipakai di daftar belanja yang belum diterima. Terima atau hapus daftar belanja itu dulu.".into());
+        }
+    }
     let tx = conn.transaction().map_err(|e| e.to_string())?;
+    // Pesanan yang sudah diterima tetap menyimpan nama dan kode barangnya,
+    // jadi tautan product_id boleh dilepas agar foreign key tetap sah.
+    if has_purchase_lines {
+        tx.execute(
+            "UPDATE purchase_order_items SET product_id = NULL WHERE product_id = ?1",
+            params![id],
+        )
+        .map_err(|e| e.to_string())?;
+    }
     tx.execute(
         "DELETE FROM stock_movements WHERE product_id = ?1",
         params![id],
@@ -1206,6 +1243,39 @@ mod tests {
         assert_eq!(hasil.sell_price, 40_000);
         // Harga yang dikosongkan berarti "jangan ubah", bukan dikosongkan.
         assert_eq!(hasil.cost_price, 20_000);
+    }
+
+    #[test]
+    fn product_in_open_purchase_order_cannot_be_deleted() {
+        let mut conn = test_db();
+        crate::sales::init_schema(&conn).unwrap();
+        crate::purchases::init_schema(&conn).unwrap();
+        let produk = insert_product(&mut conn, "Owner", input("KR-60", 0)).unwrap();
+        conn.execute(
+            "INSERT INTO purchase_orders (number, order_date) VALUES ('PO-1', '2026-12-08')",
+            [],
+        )
+        .unwrap();
+        let order = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO purchase_order_items
+                (purchase_id, product_id, name, qty, cost_price, line_total)
+             VALUES (?1, ?2, 'Kampas rem', 2, 1000, 2000)",
+            params![order, produk.id],
+        )
+        .unwrap();
+
+        let err = remove_product(&mut conn, produk.id).unwrap_err();
+        assert!(err.contains("daftar belanja"), "pesan: {err}");
+        assert!(get_product(&conn, produk.id).is_ok());
+
+        // Pesanan yang sudah diterima tidak lagi menghalangi penghapusan.
+        conn.execute(
+            "UPDATE purchase_orders SET status = 'RECEIVED' WHERE id = ?1",
+            params![order],
+        )
+        .unwrap();
+        remove_product(&mut conn, produk.id).unwrap();
     }
 
     #[test]

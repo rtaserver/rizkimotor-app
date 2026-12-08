@@ -4,7 +4,7 @@ import { IconAlert, IconCheck, IconPrint, IconRefresh, IconSettings, IconTrash }
 import { PAPER_LABEL, settingsApi, type BluetoothDevice, type PrinterInfo, type Settings } from "../settings";
 import { humanError } from "../errors";
 import { reportsApi } from "../reports";
-import { isMobilePlatform } from "../platform";
+import { isMobilePlatform, isWindowsPlatform } from "../platform";
 import { ErrorState, Modal, useToast } from "../ui";
 import UpdateSection from "./UpdateSection";
 import DatabaseSettingsSection from "./DatabaseSettings";
@@ -149,6 +149,7 @@ function BluetoothPrinterPicker({
 export default function SettingsPage({ user }: { user: AuthUser }) {
   const toast = useToast();
   const mobile = isMobilePlatform();
+  const windows = isWindowsPlatform();
   const [form, setForm] = useState<Settings | null>(null);
   const [printers, setPrinters] = useState<PrinterInfo[]>([]);
   const [detectStatus, setDetectStatus] = useState<DetectState>({ kind: "idle" });
@@ -348,7 +349,7 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
           <h3 className="section-title" style={{ marginBottom: "0.7rem" }}><IconPrint size={14} /> Printer Thermal</h3>
           <div className="stack">
             <div className="filter-pills" style={{ alignSelf: "flex-start" }} role="group" aria-label="Mode printer">
-              {!mobile ? (
+              {!mobile && windows ? (
                 <button type="button" className={form.printerMode === "windows" ? "active" : ""} onClick={() => update("printerMode", "windows")}>
                   Printer Windows
                 </button>
@@ -363,7 +364,7 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
               </button>
             </div>
 
-            {form.printerMode === "windows" && !mobile ? (
+            {form.printerMode === "windows" && !mobile && windows ? (
                 <>
               <div className="field" style={{ maxWidth: 420 }}>
                 <label className="label" htmlFor="printer-name">Nama printer</label>

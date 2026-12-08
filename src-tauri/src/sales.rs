@@ -469,7 +469,7 @@ fn create_sale_with_device(
     }
     let change = if method == "utang" { 0 } else { paid - total };
 
-    let (day, seq): (String, i64) = tx
+    let (day, start): (String, i64) = tx
         .query_row(
             "SELECT strftime('%Y%m%d', 'now', 'localtime'), COUNT(*) + 1
              FROM sales WHERE date(created_at) = date('now', 'localtime')",
@@ -477,10 +477,27 @@ fn create_sale_with_device(
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .map_err(|e| e.to_string())?;
-    let invoice = if device_code.is_empty() {
-        format!("INV-{day}-{seq:04}")
-    } else {
-        format!("INV-{day}-{seq:04}-{device_code}")
+    // Pakai nomor urut pertama yang belum terpakai. COUNT(*) + 1 saja bisa
+    // menghasilkan invoice yang sudah ada (mis. setelah riwayat direset atau
+    // saat event perangkat lain tiba), padahal kolom invoice bersifat UNIQUE.
+    let mut seq = start;
+    let invoice = loop {
+        let candidate = if device_code.is_empty() {
+            format!("INV-{day}-{seq:04}")
+        } else {
+            format!("INV-{day}-{seq:04}-{device_code}")
+        };
+        let used: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sales WHERE invoice = ?1)",
+                params![candidate],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if !used {
+            break candidate;
+        }
+        seq += 1;
     };
     let legacy_method = match method.as_str() {
         "transfer" => "transfer",
@@ -659,24 +676,32 @@ pub fn list_sales(
     )
 }
 
+/// Pegawai hanya boleh membuka transaksi miliknya sendiri; manajer melihat semua.
+fn ensure_sale_visible(conn: &Connection, user: &AuthUser, sale_id: i64) -> Result<(), String> {
+    if user.role != Role::Pegawai {
+        return Ok(());
+    }
+    let cashier: i64 = conn
+        .query_row(
+            "SELECT cashier_id FROM sales WHERE id = ?1",
+            params![sale_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Transaksi tidak ditemukan.".to_string())?;
+    if cashier != user.id {
+        return Err("Anda tidak berhak melihat transaksi ini.".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn get_sale_detail(state: State<AppState>, id: i64) -> Result<Sale, String> {
     let user = require_role(&state, ALL)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-    let sale = get_sale(&conn, id)?;
-    if user.role == Role::Pegawai {
-        let owner: i64 = conn
-            .query_row(
-                "SELECT cashier_id FROM sales WHERE id = ?1",
-                params![id],
-                |r| r.get(0),
-            )
-            .map_err(|e| e.to_string())?;
-        if owner != user.id {
-            return Err("Anda tidak berhak melihat transaksi ini.".into());
-        }
-    }
-    Ok(sale)
+    ensure_sale_visible(&conn, &user, id)?;
+    get_sale(&conn, id)
 }
 
 #[tauri::command]
@@ -1001,7 +1026,29 @@ fn list_draft_rows(conn: &Connection) -> Result<Vec<SaleDraft>, String> {
         .map_err(|e| e.to_string())
 }
 
-fn delete_draft_row(conn: &Connection, id: i64) -> Result<(), String> {
+fn delete_draft_row(conn: &Connection, id: i64, user: &AuthUser) -> Result<(), String> {
+    // Draft berisi pesanan yang belum dibayar. Kasir hanya boleh menghapus
+    // draftnya sendiri; manajer boleh merapikan draft kasir lain.
+    if user.role == Role::Pegawai {
+        let owner: Option<i64> = conn
+            .query_row(
+                "SELECT cashier_id FROM sale_drafts WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        match owner {
+            None => return Err("Draft tidak ditemukan.".into()),
+            Some(owner) if owner != user.id => {
+                return Err(
+                    "Draft ini milik kasir lain sehingga hanya bisa dihapus pemiliknya atau manajer."
+                        .into(),
+                );
+            }
+            Some(_) => {}
+        }
+    }
     let changed = conn
         .execute("DELETE FROM sale_drafts WHERE id = ?1", params![id])
         .map_err(|e| e.to_string())?;
@@ -1027,9 +1074,9 @@ pub fn list_sale_drafts(state: State<AppState>) -> Result<Vec<SaleDraft>, String
 
 #[tauri::command]
 pub fn delete_sale_draft(state: State<AppState>, id: i64) -> Result<(), String> {
-    require_role(&state, ALL)?;
+    let user = require_role(&state, ALL)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-    delete_draft_row(&conn, id)
+    delete_draft_row(&conn, id, &user)
 }
 
 #[tauri::command]
@@ -1038,10 +1085,11 @@ pub async fn print_receipt(
     state: State<'_, AppState>,
     sale_id: i64,
 ) -> Result<(), String> {
-    require_role(&state, ALL)?;
+    let user = require_role(&state, ALL)?;
     // Database dikunci hanya saat membaca data, agar tidak tertahan selama mencetak.
     let (profile, bytes) = {
         let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+        ensure_sale_visible(&conn, &user, sale_id)?;
         let sale = get_sale(&conn, sale_id)?;
         let profile = settings::load(&conn);
         let receipt = receipt_for(&sale, &profile);
@@ -1319,8 +1367,63 @@ mod tests {
         assert_eq!(drafts[0].id, saved.id);
         assert_eq!(drafts[0].discount, 5_000);
 
-        delete_draft_row(&conn, saved.id).unwrap();
+        delete_draft_row(&conn, saved.id, &user()).unwrap();
         assert!(list_draft_rows(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn cashier_cannot_delete_another_cashiers_draft() {
+        let conn = test_conn();
+        let saved = save_draft_row(
+            &conn,
+            &user(),
+            &SaveDraftInput {
+                title: "Servis Beat".into(),
+                discount: 0,
+                items: vec![draft_item("Jasa servis", 50_000, 1)],
+            },
+        )
+        .unwrap();
+
+        let mut other = user();
+        other.id = 99;
+        let err = delete_draft_row(&conn, saved.id, &other).unwrap_err();
+        assert!(err.contains("kasir lain"), "pesan: {err}");
+        assert_eq!(list_draft_rows(&conn).unwrap().len(), 1);
+
+        // Manajer tetap boleh merapikan draft kasir lain.
+        let mut manager = user();
+        manager.role = Role::Admin;
+        delete_draft_row(&conn, saved.id, &manager).unwrap();
+        assert!(list_draft_rows(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn invoice_skips_numbers_already_used_today() {
+        let mut conn = test_conn();
+        let day: String = conn
+            .query_row(
+                "SELECT strftime('%Y%m%d', 'now', 'localtime')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        // Invoice bernomor 0001 sudah terpakai (mis. sisa data setelah reset).
+        conn.execute(
+            "INSERT INTO sales (invoice, cashier_id, cashier_name, subtotal, discount,
+                    total, paid, change, method, payment_method)
+             VALUES (?1, 1, 'Budi', 1000, 0, 1000, 1000, 0, 'tunai', 'tunai')",
+            params![format!("INV-{day}-0001")],
+        )
+        .unwrap();
+
+        let sale = create_sale(
+            &mut conn,
+            &user(),
+            input(vec![line(1, 1, None)], 0, 35_000, "tunai", None),
+        )
+        .unwrap();
+        assert_eq!(sale.invoice, format!("INV-{day}-0002"));
     }
 
     #[test]

@@ -305,7 +305,11 @@ export function useTheme() {
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     const saved = localStorage.getItem(THEME_KEY);
     if (saved === "light" || saved === "dark") return saved;
-    return "dark";
+    // Script di index.html sudah menetapkan tema dari preferensi sistem
+    // sebelum React dimuat. Ikuti nilai itu agar tidak ada kedipan tema.
+    const initial = document.documentElement.dataset.theme;
+    if (initial === "light" || initial === "dark") return initial;
+    return "light";
   });
 
   useEffect(() => {

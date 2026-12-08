@@ -337,20 +337,23 @@ fn reports_dir(state: &AppState) -> Result<PathBuf, String> {
 }
 
 /// Folder laporan di Dokumen pengguna, dengan cadangan di folder data aplikasi.
+/// Cadangan memakai folder data aplikasi agar tetap bekerja di Windows, macOS,
+/// dan Linux (APPDATA hanya ada di Windows).
 #[cfg(not(mobile))]
-fn reports_dir(_state: &AppState) -> Result<PathBuf, String> {
-    let home = std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .map_err(|_| "Folder pengguna tidak ditemukan.".to_string())?;
-    let documents = Path::new(&home).join("Documents");
-    let preferred = documents.join("RIZKI MOTOR").join("Laporan");
-    if std::fs::create_dir_all(&preferred).is_ok() {
-        return Ok(preferred);
+fn reports_dir(state: &AppState) -> Result<PathBuf, String> {
+    if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+        let preferred = Path::new(&home)
+            .join("Documents")
+            .join("RIZKI MOTOR")
+            .join("Laporan");
+        if std::fs::create_dir_all(&preferred).is_ok() {
+            return Ok(preferred);
+        }
     }
-    let fallback = std::env::var("APPDATA")
-        .map(PathBuf::from)
-        .map_err(|_| "Folder laporan tidak dapat dibuat.".to_string())?
-        .join("com.rizkimotor.app")
+    let fallback = state
+        .config_path
+        .parent()
+        .ok_or("Folder data aplikasi tidak ditemukan.")?
         .join("Laporan");
     std::fs::create_dir_all(&fallback)
         .map_err(|e| format!("Folder laporan tidak dapat dibuat: {e}"))?;
@@ -412,9 +415,28 @@ fn open_report_in_explorer(state: &AppState, path: &str) -> Result<(), String> {
     if !target.starts_with(&dir) {
         return Err("Berkas berada di luar folder laporan.".into());
     }
-    Command::new("explorer.exe")
-        .arg("/select,")
-        .arg(&target)
+    // explorer.exe hanya ada di Windows. macOS dan Linux memakai perintahnya
+    // sendiri supaya tombol "Buka folder" bekerja di semua platform desktop.
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = Command::new("explorer.exe");
+        command.arg("/select,").arg(&target);
+        command
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = Command::new("open");
+        command.arg("-R").arg(&target);
+        command
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        // xdg-open tidak bisa memilih berkas, jadi buka folder laporannya.
+        let mut command = Command::new("xdg-open");
+        command.arg(target.parent().unwrap_or(&target));
+        command
+    };
+    command
         .spawn()
         .map_err(|e| format!("Folder tidak dapat dibuka: {e}"))?;
     Ok(())

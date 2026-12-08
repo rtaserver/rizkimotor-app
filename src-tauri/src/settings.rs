@@ -50,7 +50,13 @@ impl Default for Settings {
             store_address: String::new(),
             store_phone: String::new(),
             receipt_footer: "Terima kasih atas kunjungan Anda".into(),
-            printer_mode: if cfg!(mobile) { "network" } else { "windows" }.into(),
+            // Cetak langsung lewat spooler hanya ada di Windows. Di macOS,
+            // Linux, dan Android bawaan yang masuk akal adalah printer jaringan.
+            printer_mode: if cfg!(mobile) || !cfg!(target_os = "windows") {
+                "network".into()
+            } else {
+                "windows".into()
+            },
             printer_name: String::new(),
             printer_ip: "192.168.1.100".into(),
             printer_port: 9100,
