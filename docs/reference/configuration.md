@@ -14,7 +14,7 @@ Dibaca oleh `cargo` dan Gradle saat membangun APK, bukan oleh aplikasi yang berj
 | `NDK_HOME` | Folder NDK `28.2.13676358`. |
 | `JAVA_HOME` | JDK 17. |
 
-Target Rust `aarch64-linux-android` harus terpasang (`rustup target add aarch64-linux-android`). Tanpa ketiganya, `npm run tauri -- android build` berhenti di tahap Gradle.
+Build debug lokal arm64 memerlukan target Rust `aarch64-linux-android` (`rustup target add aarch64-linux-android`). Workflow rilis memasang target `aarch64-linux-android`, `armv7-linux-androideabi`, `i686-linux-android`, dan `x86_64-linux-android`, lalu membangun tanpa pembatasan target atau pemisahan ABI agar menghasilkan satu APK universal. Perintah build tanpa target memerlukan semua target Rust Android tersebut.
 
 Learn: [membangun APK](../quick-start/android.md).
 

@@ -56,7 +56,9 @@ export function isNewerVersion(latest: string, current: string): boolean {
 function pickApkAsset(assets: GithubAsset[] | null | undefined) {
   const list = (assets ?? []).filter((asset) => typeof asset?.browser_download_url === "string" && asset.browser_download_url);
   const apks = list.filter((asset) => /\.apk$/i.test(asset.name ?? ""));
-  const preferred = apks.find((asset) => /android[-_ ]?arm64/i.test(asset.name ?? ""));
+  const preferred =
+    apks.find((asset) => /android[-_ ]?universal/i.test(asset.name ?? "")) ??
+    apks.find((asset) => /android[-_ ]?arm64/i.test(asset.name ?? ""));
   return preferred ?? apks[0] ?? null;
 }
 

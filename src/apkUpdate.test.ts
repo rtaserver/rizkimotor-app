@@ -26,18 +26,26 @@ describe("perbandingan versi rilis", () => {
 describe("data rilis APK", () => {
   it("mengambil aset APK android beserta catatan rilis", () => {
     const release = releaseToApkUpdate({
-      tag_name: "v0.9.3",
+      tag_name: "v0.9.4",
       body: "  Perbaikan tata letak.  ",
-      published_at: "2026-12-09T01:00:00Z",
-      assets: [asset("RizkiMotor_0.9.3_x64_setup.exe"), asset("RizkiMotor_0.9.3_android-arm64.apk")],
+      published_at: "2026-12-08T01:00:00Z",
+      assets: [asset("RizkiMotor_0.9.4_x64_setup.exe"), asset("RizkiMotor_0.9.4_android-universal.apk")],
     });
     expect(release).toEqual({
-      version: "0.9.3",
+      version: "0.9.4",
       notes: "Perbaikan tata letak.",
-      date: "2026-12-09T01:00:00Z",
-      apkUrl: "https://example.com/RizkiMotor_0.9.3_android-arm64.apk",
+      date: "2026-12-08T01:00:00Z",
+      apkUrl: "https://example.com/RizkiMotor_0.9.4_android-universal.apk",
       releaseUrl: RELEASE_PAGE_URL,
     });
+  });
+
+  it("memprioritaskan APK universal daripada APK per-ABI", () => {
+    const release = releaseToApkUpdate({
+      tag_name: "v0.9.4",
+      assets: [asset("RizkiMotor_0.9.4_android-arm64.apk"), asset("RizkiMotor_0.9.4_android-universal.apk")],
+    });
+    expect(release?.apkUrl).toBe("https://example.com/RizkiMotor_0.9.4_android-universal.apk");
   });
 
   it("tetap memberi halaman rilis saat APK belum terlampir", () => {

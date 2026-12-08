@@ -11,6 +11,10 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 - **Diagnostik event gagal di Pengaturan > Database.** Owner dapat melihat dan menyalin ringkasan pesan error beserta jumlah event tanpa menampilkan ID atau payload.
 
+### Diubah
+
+- **APK rilis Android kini universal.** Satu APK mendukung ABI arm64-v8a, armeabi-v7a, x86, dan x86_64 pada Android 7.0 atau lebih baru.
+
 ### Diperbaiki
 
 - **Sinkronisasi mencoba ulang event yang gagal karena urutan foreign key.** Setelah semua halaman event diterapkan, sinkronisasi memutar ulang sekali jika muncul kegagalan foreign key baru. Ini menangani event anak yang tiba sebelum parent karena urutan ID event tidak menjamin urutan penyimpanan; parent yang benar-benar tidak ada tetap dilaporkan.

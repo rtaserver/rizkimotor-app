@@ -87,8 +87,8 @@ const footer = [
       .map(code)
       .join(", ") +
     " |",
-  "| Android 7.0+ (arm64) | " +
-    code("RizkiMotor_" + version + "_android-arm64.apk") +
+  "| Android 7.0+ (universal: arm64-v8a, armeabi-v7a, x86, x86_64) | " +
+    code("RizkiMotor_" + version + "_android-universal.apk") +
     " |",
   "",
   "## Catatan pemasangan",
@@ -135,11 +135,11 @@ const footer = [
   "",
   "### Android",
   "",
-  "1. Unduh " + code("RizkiMotor_" + version + "_android-arm64.apk") + " dari halaman rilis ini di perangkat Android.",
+  "1. Unduh " + code("RizkiMotor_" + version + "_android-universal.apk") + " dari halaman rilis ini di perangkat Android.",
   "2. Jika sistem meminta, izinkan pemasangan dari sumber tersebut, lalu lanjutkan pemasangan.",
   "3. Jika Rizki Motor sudah terpasang, APK baru memperbarui instalasi lama dan data tetap tersimpan selama APK ditandatangani dengan kunci yang sama.",
   "4. Printer Bluetooth harus sudah dipasangkan dari pengaturan Bluetooth Android. Izinkan akses Bluetooth saat diminta.",
-  "5. Hanya perangkat 64-bit (arm64) dengan Android 7.0 atau lebih baru yang didukung.",
+  "5. ABI arm64-v8a, armeabi-v7a, x86, dan x86_64 didukung pada Android 7.0 atau lebih baru.",
   "6. Laporan CSV disimpan di data aplikasi dan belum bisa dibuka dari file manager. Cetak PDF memakai dialog cetak sistem dan belum diuji di Android.",
   "7. APK ini belum diuji di perangkat Android fisik.",
   "",
