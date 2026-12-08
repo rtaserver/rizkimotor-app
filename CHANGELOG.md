@@ -5,6 +5,16 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-08
+
+### Ditambahkan
+
+- **Diagnostik event gagal di Pengaturan > Database.** Owner dapat melihat dan menyalin ringkasan pesan error beserta jumlah event tanpa menampilkan ID atau payload.
+
+### Diperbaiki
+
+- **Sinkronisasi mencoba ulang event yang gagal karena urutan foreign key.** Setelah semua halaman event diterapkan, sinkronisasi memutar ulang sekali jika muncul kegagalan foreign key baru. Ini menangani event anak yang tiba sebelum parent karena urutan ID event tidak menjamin urutan penyimpanan; parent yang benar-benar tidak ada tetap dilaporkan.
+
 ## [0.9.3] - 2026-12-08
 
 ### Ditambahkan

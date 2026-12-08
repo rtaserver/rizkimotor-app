@@ -24,6 +24,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Commit yang lulus CI (otomatis) atau commit yang dipilih (manual).
+  RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
   NDK_VERSION: 28.2.13676358
   BUILD_TOOLS_VERSION: 36.0.0
   TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -32,6 +34,11 @@ env:
 jobs:
   prepare:
     name: Prepare release
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == github.event.repository.default_branch)
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -40,6 +47,8 @@ jobs:
       overwrite: ${{ steps.meta.outputs.overwrite }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_SHA }}
 
       - uses: actions/setup-node@v7
         with:
@@ -55,7 +64,6 @@ jobs:
 
           VERSION="$(node -p "require('./package.json').version")"
           TAG="v${VERSION}"
-          APK_NAME="RizkiMotor_${VERSION}_android-universal.apk"
 
           if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Versi package.json harus berupa SemVer tanpa awalan (contoh: 0.2.3)."
@@ -70,33 +78,18 @@ jobs:
           node scripts/release-notes.mjs "$TAG" > "$RUNNER_TEMP/release-notes.md"
 
           RELEASE_EXISTS=false
-          ASSET_COUNT=0
-          HAS_MANIFEST=false
-          HAS_APK=false
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             RELEASE_EXISTS=true
-            ASSET_COUNT="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')"
-            ASSET_NAMES="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
-            if grep -Fxq 'latest.json' <<< "$ASSET_NAMES"; then
-              HAS_MANIFEST=true
-            fi
-            if grep -Fxq "$APK_NAME" <<< "$ASSET_NAMES"; then
-              HAS_APK=true
-            fi
           fi
 
+          # Otomatis: rilis hanya jika versi ini belum pernah dirilis.
+          # Manual: selalu build, dan timpa rilis yang sudah ada.
           SHOULD_RELEASE=true
           OVERWRITE=false
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            SHOULD_RELEASE=true
             OVERWRITE=true
-          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            SHOULD_RELEASE=true
-            OVERWRITE="$RELEASE_EXISTS"
-          elif [[ "$RELEASE_EXISTS" == true && "$ASSET_COUNT" -gt 0 && "$HAS_MANIFEST" == true && "$HAS_APK" == true ]]; then
+          elif [[ "$RELEASE_EXISTS" == true ]]; then
             SHOULD_RELEASE=false
-          else
-            OVERWRITE="$RELEASE_EXISTS"
           fi
 
           {
@@ -108,7 +101,7 @@ jobs:
 
           echo "### Rilis $TAG"
           echo "- Versi aplikasi: $VERSION"
-          echo "- Rilis sudah ada: $RELEASE_EXISTS ($ASSET_COUNT aset, manifest: $HAS_MANIFEST, APK: $HAS_APK)"
+          echo "- Rilis sudah ada: $RELEASE_EXISTS"
           echo "- Buat/perbarui rilis: $SHOULD_RELEASE (overwrite: $OVERWRITE)"
 
       - name: Upload release notes
@@ -146,6 +139,8 @@ jobs:
             arch: amd64
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_SHA }}
 
       - name: Validate updater signing key
         shell: bash
@@ -242,6 +237,8 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_SHA }}
 
       - uses: actions/setup-node@v7
         with:
@@ -351,6 +348,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_SHA }}
 
       - uses: actions/setup-node@v7
         with:
@@ -399,7 +398,7 @@ jobs:
             echo "Membuat rilis baru $TAG."
             gh release create "$TAG" \
               --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" \
+              --target "$RELEASE_SHA" \
               --title "Rizki Motor $TAG" \
               --notes-file "$RUNNER_TEMP/release-notes.md" \
               --latest \
