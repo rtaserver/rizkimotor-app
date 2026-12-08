@@ -5,6 +5,14 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-08
+
+### Diperbaiki
+
+- **Halaman Pengaturan tidak lagi bergeser ke samping di Android.** Baris tombol **Sinkron sekarang**, **Salin ID toko**, dan **Ubah koneksi** dulu dipaksa satu baris sehingga total lebarnya melebihi layar ponsel, dan seluruh halaman ikut bisa digeser ke kiri-kanan sampai isinya terpotong di kedua sisi. Baris tombol kini memakai kelas `.action-row` yang membungkus di layar sempit dan di bawah 560 px berubah menjadi tombol selebar kartu dengan tinggi sentuh 44 px; baris **Tes Cetak** dan **Simpan Pengaturan** ikut memakai aturan yang sama.
+- **Kartu status database lebih mudah dibaca di ponsel.** Di bawah 520 px label dan nilai kini sejajar dalam satu baris ringkas (bukan lima kotak bertumpuk), label tidak terpotong dua baris, dan ID toko ditampilkan utuh dengan pembungkusan kata alih-alih dipotong elipsis.
+- **Halaman Laporan tidak lagi melebar di layar sangat sempit.** Deretan tombol periode laporan sekarang bisa digeser mendatar di dalam kartunya sendiri, dan kartu rekap boleh menyusut mengikuti lebar layar karena kolom kisi tidak lagi menahan lebar minimum.
+
 ## [0.9.1] - 2026-12-08
 
 ### Diperbaiki
