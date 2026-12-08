@@ -355,6 +355,27 @@ pub fn retry_failed_events(conn: &Connection, cfg: &DatabaseConfig) -> Result<()
     Ok(())
 }
 
+fn foreign_key_failure_count(conn: &Connection) -> Result<i64, String> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM sync_errors WHERE message = 'FOREIGN KEY constraint failed'",
+        [],
+        |r| r.get(0),
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn retry_new_foreign_key_failures(
+    conn: &Connection,
+    cfg: &DatabaseConfig,
+    previous_count: i64,
+) -> Result<bool, String> {
+    if foreign_key_failure_count(conn)? <= previous_count {
+        return Ok(false);
+    }
+    retry_failed_events(conn, cfg)?;
+    Ok(true)
+}
+
 pub fn reset_remote_state(conn: &Connection, store_id: &str) -> Result<(), String> {
     conn.execute(
         "DELETE FROM sync_meta WHERE key IN (?1, ?2, ?3, ?4)",
@@ -1017,55 +1038,70 @@ pub fn sync_once(state: &AppState, cfg: &DatabaseConfig) -> Result<(), String> {
         if pending > 0 {
             return Ok(());
         }
-        let mut cursor = {
-            let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-            load_cursor(&conn, cfg)?
-        };
-        let replay_all: bool = {
-            let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-            conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM sync_meta WHERE key = ?1 AND value = '1')",
-                params![format!("replay_all:{}", cfg.store_id)],
-                |r| r.get(0),
-            )
-            .unwrap_or(false)
-        };
-        // Tarik beberapa halaman sekaligus saat perangkat baru bergabung.
-        let mut drained = false;
-        for _ in 0..50 {
-            let events = fetch_events(cfg, &client, cursor.as_deref(), replay_all)?;
-            if events.is_empty() {
-                drained = true;
-                break;
-            }
-            let count = events.len();
-            let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-            // Perubahan lokal bisa masuk setelah pengecekan di atas. Periksa lagi
-            // di bawah lock yang sama dengan penerapan event agar event remote
-            // lama tidak menimpa perubahan yang lebih baru.
-            let pending_now: i64 = conn
-                .query_row("SELECT COUNT(*) FROM sync_outbox", [], |r| r.get(0))
-                .map_err(|e| e.to_string())?;
-            if pending_now > 0 {
-                break;
-            }
-            apply_events_with_mode(&conn, cfg, &events, cursor.clone(), replay_all)?;
-            if count < 200 {
-                drained = true;
-                break;
-            }
-            cursor = {
+        let mut replayed_foreign_keys = false;
+        'pull: loop {
+            let mut cursor = {
                 let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
                 load_cursor(&conn, cfg)?
             };
-        }
-        if drained && replay_all {
-            let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-            conn.execute(
-                "DELETE FROM sync_meta WHERE key = ?1",
-                params![format!("replay_all:{}", cfg.store_id)],
-            )
-            .map_err(|e| e.to_string())?;
+            let replay_all: bool = {
+                let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+                conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sync_meta WHERE key = ?1 AND value = '1')",
+                    params![format!("replay_all:{}", cfg.store_id)],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false)
+            };
+            let fk_failures_before = {
+                let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+                foreign_key_failure_count(&conn)?
+            };
+            // Tarik beberapa halaman sekaligus saat perangkat baru bergabung.
+            let mut drained = false;
+            for _ in 0..50 {
+                let events = fetch_events(cfg, &client, cursor.as_deref(), replay_all)?;
+                if events.is_empty() {
+                    drained = true;
+                    break;
+                }
+                let count = events.len();
+                let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+                // Perubahan lokal bisa masuk setelah pengecekan di atas. Periksa lagi
+                // di bawah lock yang sama dengan penerapan event agar event remote
+                // lama tidak menimpa perubahan yang lebih baru.
+                let pending_now: i64 = conn
+                    .query_row("SELECT COUNT(*) FROM sync_outbox", [], |r| r.get(0))
+                    .map_err(|e| e.to_string())?;
+                if pending_now > 0 {
+                    break;
+                }
+                apply_events_with_mode(&conn, cfg, &events, cursor.clone(), replay_all)?;
+                if count < 200 {
+                    drained = true;
+                    break;
+                }
+                cursor = {
+                    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+                    load_cursor(&conn, cfg)?
+                };
+            }
+            if drained && !replayed_foreign_keys {
+                let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+                if retry_new_foreign_key_failures(&conn, cfg, fk_failures_before)? {
+                    replayed_foreign_keys = true;
+                    continue 'pull;
+                }
+            }
+            if drained && replay_all {
+                let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+                conn.execute(
+                    "DELETE FROM sync_meta WHERE key = ?1",
+                    params![format!("replay_all:{}", cfg.store_id)],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            break;
         }
         Ok::<(), String>(())
     })();
@@ -1408,6 +1444,58 @@ mod tests {
             })
             .unwrap();
         assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn out_of_order_parent_event_does_not_leave_foreign_key_failure() {
+        let conn = connection();
+        let cfg = config();
+        prepare(&conn, &cfg).unwrap();
+        let timestamp = "2026-01-01T00:00:00+00:00";
+        let events = [
+            RemoteEvent {
+                id: "evt-a-product".into(),
+                entity: "products".into(),
+                op: "upsert".into(),
+                payload: json!({"id": 20, "code": "P-20", "name": "Ban", "category_id": 10}),
+                device_id: "other-device".into(),
+                server_at: timestamp.into(),
+            },
+            RemoteEvent {
+                id: "evt-z-category".into(),
+                entity: "categories".into(),
+                op: "upsert".into(),
+                payload: json!({"id": 10, "name": "Oli"}),
+                device_id: "other-device".into(),
+                server_at: timestamp.into(),
+            },
+        ];
+        let fk_failures_before = foreign_key_failure_count(&conn).unwrap();
+
+        apply_events(&conn, &cfg, &events[..1], None).unwrap();
+        apply_events(
+            &conn,
+            &cfg,
+            &events[1..],
+            Some(format!("{timestamp}|{}", events[0].id)),
+        )
+        .unwrap();
+
+        assert!(retry_new_foreign_key_failures(&conn, &cfg, fk_failures_before).unwrap());
+        apply_events_with_mode(&conn, &cfg, &events, Some(timestamp.into()), true).unwrap();
+
+        let failures: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sync_errors", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(failures, 0);
+        let category_id: i64 = conn
+            .query_row(
+                "SELECT category_id FROM products WHERE id = 20",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(category_id, 10);
     }
 
     #[test]
