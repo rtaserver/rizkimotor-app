@@ -1,6 +1,6 @@
 use crate::auth::{AppState, MANAGERS, require_role};
 use crate::stock;
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use tauri::State;
@@ -222,10 +222,74 @@ fn generate_number(
             max = max.max(value);
         }
     }
-    let next = max
+    // Pakai nomor urut pertama yang belum terpakai. Nomor hasil sinkron dari
+    // perangkat lain bisa saja sudah menempati kandidat berikutnya, sedangkan
+    // kolom number bersifat UNIQUE, jadi kandidat diperiksa sebelum dipakai.
+    let mut next = max
         .checked_add(1)
         .ok_or_else(|| "Nomor pesanan sudah mencapai batas.".to_string())?;
-    Ok(format!("{prefix}{next:04}"))
+    loop {
+        let candidate = format!("{prefix}{next:04}");
+        let used: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM purchase_orders WHERE number = ?1)",
+                params![candidate],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if !used {
+            return Ok(candidate);
+        }
+        next = next
+            .checked_add(1)
+            .ok_or_else(|| "Nomor pesanan sudah mencapai batas.".to_string())?;
+    }
+}
+
+struct NewOrder<'a> {
+    supplier_name: &'a str,
+    supplier_phone: &'a str,
+    supplier_address: &'a str,
+    order_date: &'a str,
+    note: &'a str,
+    total: i64,
+}
+
+/// Menyimpan pesanan baru dengan nomor hasil `next_number`.
+///
+/// Bila nomor sudah dipakai transaksi lain yang menyimpan hampir bersamaan,
+/// nomor dibuat ulang lalu insert dicoba lagi lewat `retry_unique_number`.
+/// Kolom `number` adalah satu-satunya batasan unik tabel ini.
+fn insert_new_order<F>(
+    tx: &Transaction,
+    next_number: F,
+    order: &NewOrder<'_>,
+) -> Result<i64, String>
+where
+    F: FnMut() -> Result<String, String>,
+{
+    crate::database::retry_unique_number(
+        next_number,
+        |number| {
+            tx.execute(
+                "INSERT INTO purchase_orders
+             (number, supplier_name, supplier_phone, supplier_address, order_date, note, total)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    number,
+                    order.supplier_name,
+                    order.supplier_phone,
+                    order.supplier_address,
+                    order.order_date,
+                    order.note,
+                    order.total
+                ],
+            )
+            .map(|_| tx.last_insert_rowid())
+        },
+        "Nomor pesanan bentrok dengan penyimpanan lain",
+    )
+    .map(|(_, id)| id)
 }
 
 #[cfg(test)]
@@ -310,23 +374,19 @@ fn save_with_suffix(
         .map_err(|e| e.to_string())?;
         id
     } else {
-        let number = generate_number(&tx, &order_date, device_code)?;
-        tx.execute(
-            "INSERT INTO purchase_orders
-             (number, supplier_name, supplier_phone, supplier_address, order_date, note, total)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                number,
-                supplier_name,
-                supplier_phone,
-                supplier_address,
-                order_date,
-                note,
-                total
-            ],
-        )
-        .map_err(|e| e.to_string())?;
-        tx.last_insert_rowid()
+        let order = NewOrder {
+            supplier_name: &supplier_name,
+            supplier_phone: &supplier_phone,
+            supplier_address: &supplier_address,
+            order_date: &order_date,
+            note: &note,
+            total,
+        };
+        insert_new_order(
+            &tx,
+            || generate_number(&tx, &order_date, device_code),
+            &order,
+        )?
     };
 
     for line in pending {
@@ -763,5 +823,127 @@ mod tests {
             .is_err()
         );
         assert!(save(&mut conn, None, input(vec![manual_line("   ", 1, 1_000)]),).is_err());
+    }
+
+    #[test]
+    fn numbers_skip_numbers_already_used() {
+        let mut conn = setup();
+        let product_id = product(&conn, "RM-0001", "Kampas Rem", 20_000, 1);
+        // Nomor yang sudah terpakai, mis. sisa data setelah riwayat dihapus
+        // atau hasil sinkron dari perangkat lain.
+        conn.execute(
+            "INSERT INTO purchase_orders (number, order_date) VALUES ('PO-20261203-0001', '2026-12-03')",
+            [],
+        )
+        .unwrap();
+
+        let first = save(
+            &mut conn,
+            None,
+            input(vec![product_line(product_id, 1, None)]),
+        )
+        .unwrap();
+        assert_eq!(first.number, "PO-20261203-0002");
+
+        let second = save(
+            &mut conn,
+            None,
+            input(vec![product_line(product_id, 1, None)]),
+        )
+        .unwrap();
+        assert_eq!(second.number, "PO-20261203-0003");
+    }
+
+    #[test]
+    fn numbers_with_device_code_do_not_reuse_twin_device_numbers() {
+        let mut conn = setup();
+        let product_id = product(&conn, "RM-0001", "Kampas Rem", 20_000, 1);
+        // Perangkat lain di toko yang sama memakai kode perangkat identik.
+        conn.execute(
+            "INSERT INTO purchase_orders (number, order_date) VALUES ('PO-20261203-001-0001', '2026-12-03')",
+            [],
+        )
+        .unwrap();
+
+        let saved = save_with_suffix(
+            &mut conn,
+            None,
+            input(vec![product_line(product_id, 1, None)]),
+            "001",
+        )
+        .unwrap();
+        assert_eq!(saved.number, "PO-20261203-001-0002");
+
+        let legacy = save(
+            &mut conn,
+            None,
+            input(vec![product_line(product_id, 1, None)]),
+        )
+        .unwrap();
+        assert_eq!(legacy.number, "PO-20261203-0001");
+    }
+
+    fn new_order() -> NewOrder<'static> {
+        NewOrder {
+            supplier_name: "CV Sumber Jaya",
+            supplier_phone: "",
+            supplier_address: "",
+            order_date: "2026-12-03",
+            note: "",
+            total: 0,
+        }
+    }
+
+    #[test]
+    fn retries_when_number_is_taken_by_concurrent_save() {
+        let mut conn = setup();
+        let tx = conn.transaction().unwrap();
+        tx.execute(
+            "INSERT INTO purchase_orders (number, order_date) VALUES ('PO-20261203-0001', '2026-12-03')",
+            [],
+        )
+        .unwrap();
+
+        // Percobaan pertama memakai nomor yang baru saja dipakai transaksi
+        // lain, percobaan kedua memakai nomor hasil penomoran ulang.
+        let mut numbers = ["PO-20261203-0001", "PO-20261203-0002"].into_iter();
+        let id = insert_new_order(
+            &tx,
+            || Ok(numbers.next().unwrap().to_string()),
+            &new_order(),
+        )
+        .unwrap();
+        tx.commit().unwrap();
+
+        let number: String = conn
+            .query_row(
+                "SELECT number FROM purchase_orders WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(number, "PO-20261203-0002");
+    }
+
+    #[test]
+    fn reports_clear_error_when_number_keeps_colliding() {
+        let mut conn = setup();
+        let tx = conn.transaction().unwrap();
+        tx.execute(
+            "INSERT INTO purchase_orders (number, order_date) VALUES ('PO-20261203-0001', '2026-12-03')",
+            [],
+        )
+        .unwrap();
+
+        let error =
+            insert_new_order(&tx, || Ok("PO-20261203-0001".to_string()), &new_order()).unwrap_err();
+        assert!(
+            error.contains("Coba simpan lagi"),
+            "pesan tidak jelas: {error}"
+        );
+        let rows: i64 = tx
+            .query_row("SELECT COUNT(*) FROM purchase_orders", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 1);
     }
 }

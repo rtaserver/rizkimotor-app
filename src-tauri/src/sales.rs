@@ -2,7 +2,7 @@ use crate::auth::{ALL, AppState, AuthUser, MANAGERS, Role, require_role};
 use crate::printer::{self, Receipt, ReceiptItem};
 use crate::settings;
 use crate::stock;
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
@@ -329,6 +329,62 @@ fn create_sale(
     create_sale_with_device(conn, user, input, "")
 }
 
+struct SaleRow<'a> {
+    cashier_id: i64,
+    cashier_name: &'a str,
+    customer_id: Option<i64>,
+    subtotal: i64,
+    discount: i64,
+    total: i64,
+    paid: i64,
+    change: i64,
+    method: &'a str,
+    payment_method: &'a str,
+    price_type: &'a str,
+    note: &'a str,
+}
+
+/// Menyimpan baris penjualan dengan nomor invoice hasil `next_invoice`.
+///
+/// Bila nomor sudah dipakai transaksi lain yang menyimpan hampir bersamaan,
+/// nomor dibuat ulang lalu insert dicoba lagi lewat `retry_unique_number`.
+fn insert_sale_row<F>(
+    tx: &Transaction,
+    next_invoice: F,
+    row: &SaleRow<'_>,
+) -> Result<(String, i64), String>
+where
+    F: FnMut() -> Result<String, String>,
+{
+    crate::database::retry_unique_number(
+        next_invoice,
+        |invoice| {
+            tx.execute(
+                "INSERT INTO sales (invoice, cashier_id, cashier_name, customer_id, subtotal, discount,
+                total, paid, change, method, payment_method, price_type, note)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                params![
+                    invoice,
+                    row.cashier_id,
+                    row.cashier_name,
+                    row.customer_id,
+                    row.subtotal,
+                    row.discount,
+                    row.total,
+                    row.paid,
+                    row.change,
+                    row.method,
+                    row.payment_method,
+                    row.price_type,
+                    row.note
+                ],
+            )
+            .map(|_| tx.last_insert_rowid())
+        },
+        "Nomor invoice bentrok dengan penyimpanan lain",
+    )
+}
+
 fn create_sale_with_device(
     conn: &mut Connection,
     user: &AuthUser,
@@ -481,23 +537,25 @@ fn create_sale_with_device(
     // menghasilkan invoice yang sudah ada (mis. setelah riwayat direset atau
     // saat event perangkat lain tiba), padahal kolom invoice bersifat UNIQUE.
     let mut seq = start;
-    let invoice = loop {
-        let candidate = if device_code.is_empty() {
-            format!("INV-{day}-{seq:04}")
-        } else {
-            format!("INV-{day}-{seq:04}-{device_code}")
-        };
-        let used: bool = tx
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sales WHERE invoice = ?1)",
-                params![candidate],
-                |r| r.get(0),
-            )
-            .map_err(|e| e.to_string())?;
-        if !used {
-            break candidate;
+    let next_invoice = || -> Result<String, String> {
+        loop {
+            let candidate = if device_code.is_empty() {
+                format!("INV-{day}-{seq:04}")
+            } else {
+                format!("INV-{day}-{seq:04}-{device_code}")
+            };
+            let used: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sales WHERE invoice = ?1)",
+                    params![candidate],
+                    |r| r.get(0),
+                )
+                .map_err(|e| e.to_string())?;
+            if !used {
+                return Ok(candidate);
+            }
+            seq += 1;
         }
-        seq += 1;
     };
     let legacy_method = match method.as_str() {
         "transfer" => "transfer",
@@ -505,29 +563,21 @@ fn create_sale_with_device(
         _ => "tunai",
     };
     let price_type = if used_reseller { "reseller" } else { "normal" };
-
-    tx.execute(
-        "INSERT INTO sales (invoice, cashier_id, cashier_name, customer_id, subtotal, discount,
-                total, paid, change, method, payment_method, price_type, note)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-        params![
-            invoice,
-            user.id,
-            user.name,
-            input.customer_id,
-            subtotal,
-            input.discount,
-            total,
-            paid,
-            change,
-            legacy_method,
-            method,
-            price_type,
-            input.note.trim()
-        ],
-    )
-    .map_err(|e| e.to_string())?;
-    let sale_id = tx.last_insert_rowid();
+    let row = SaleRow {
+        cashier_id: user.id,
+        cashier_name: user.name.as_str(),
+        customer_id: input.customer_id,
+        subtotal,
+        discount: input.discount,
+        total,
+        paid,
+        change,
+        method: legacy_method,
+        payment_method: method.as_str(),
+        price_type,
+        note: input.note.trim(),
+    };
+    let (invoice, sale_id) = insert_sale_row(&tx, next_invoice, &row)?;
 
     for item in &pending {
         tx.execute(
@@ -1396,6 +1446,50 @@ mod tests {
         manager.role = Role::Admin;
         delete_draft_row(&conn, saved.id, &manager).unwrap();
         assert!(list_draft_rows(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn retries_when_invoice_is_taken_by_concurrent_save() {
+        let mut conn = test_conn();
+        let tx = conn.transaction().unwrap();
+        tx.execute(
+            "INSERT INTO sales (invoice, cashier_id, cashier_name, subtotal, discount,
+                    total, paid, change, method, payment_method)
+             VALUES ('INV-20261203-0001', 1, 'Budi', 1000, 0, 1000, 1000, 0, 'tunai', 'tunai')",
+            [],
+        )
+        .unwrap();
+
+        // Percobaan pertama memakai invoice yang baru saja dipakai transaksi
+        // lain, percobaan kedua memakai nomor hasil penomoran ulang.
+        let row = SaleRow {
+            cashier_id: 1,
+            cashier_name: "Budi",
+            customer_id: None,
+            subtotal: 1_000,
+            discount: 0,
+            total: 1_000,
+            paid: 1_000,
+            change: 0,
+            method: "tunai",
+            payment_method: "tunai",
+            price_type: "normal",
+            note: "",
+        };
+        let mut numbers = ["INV-20261203-0001", "INV-20261203-0002"].into_iter();
+        let (invoice, id) =
+            insert_sale_row(&tx, || Ok(numbers.next().unwrap().to_string()), &row).unwrap();
+        assert_eq!(invoice, "INV-20261203-0002");
+        tx.commit().unwrap();
+
+        let stored: String = conn
+            .query_row(
+                "SELECT invoice FROM sales WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored, "INV-20261203-0002");
     }
 
     #[test]

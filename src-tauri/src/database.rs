@@ -143,6 +143,48 @@ fn random_slot() -> u16 {
     (rand_core::OsRng.next_u32() & 0x0fff) as u16
 }
 
+/// Batas percobaan ulang saat nomor unik sudah dipakai penulis lain.
+pub const MAX_UNIQUE_ATTEMPTS: usize = 4;
+
+pub fn is_unique_violation(err: &rusqlite::Error) -> bool {
+    matches!(
+        err,
+        rusqlite::Error::SqliteFailure(e, _)
+            if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE
+    )
+}
+
+/// Membuat nomor lalu menyisipkannya, dan mengulang dengan nomor baru bila
+/// insert ditolak karena nomor itu sudah dipakai transaksi lain.
+///
+/// Dua perangkat dapat menghitung nomor yang sama sebelum salah satunya masuk,
+/// sedangkan kolom nomor dokumen bersifat UNIQUE. Galat UNIQUE di SQLite hanya
+/// membatalkan statement, bukan transaksi, sehingga nomor berikutnya masih bisa
+/// dicoba di transaksi yang sama; pembacaan ulang setelah kegagalan juga sudah
+/// melihat baris yang baru di-commit penulis lain karena aplikasi tidak memakai
+/// mode WAL. Pengembaliannya nomor yang akhirnya dipakai beserta nilai insert.
+pub fn retry_unique_number<T, G, I>(
+    mut next_number: G,
+    mut insert: I,
+    conflict: &str,
+) -> Result<(String, T), String>
+where
+    G: FnMut() -> Result<String, String>,
+    I: FnMut(&str) -> rusqlite::Result<T>,
+{
+    for _ in 0..MAX_UNIQUE_ATTEMPTS {
+        let number = next_number()?;
+        match insert(&number) {
+            Ok(value) => return Ok((number, value)),
+            Err(err) if is_unique_violation(&err) => continue,
+            Err(err) => return Err(err.to_string()),
+        }
+    }
+    Err(format!(
+        "{conflict} setelah {MAX_UNIQUE_ATTEMPTS} percobaan. Coba simpan lagi."
+    ))
+}
+
 /// Memuat konfigurasi database. Instalasi lama otomatis memakai mode lokal.
 pub fn load_or_create(path: &Path, has_users: bool) -> Result<DatabaseConfig, String> {
     let existed = path.exists();
@@ -859,6 +901,63 @@ pub fn start_sync(app: AppHandle) {
 mod tests {
     use super::*;
     use base64::Engine;
+
+    fn unique_error() -> rusqlite::Error {
+        rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE),
+            None,
+        )
+    }
+
+    #[test]
+    fn retries_unique_number_with_fresh_number() {
+        let mut numbers = ["INV-1", "INV-2"].into_iter();
+        let mut inserted = Vec::new();
+        let (number, _) = retry_unique_number(
+            || Ok(numbers.next().unwrap().to_string()),
+            |value| {
+                if value == "INV-1" {
+                    return Err(unique_error());
+                }
+                inserted.push(value.to_string());
+                Ok(())
+            },
+            "Nomor bentrok",
+        )
+        .unwrap();
+
+        assert_eq!(number, "INV-2");
+        assert_eq!(inserted, ["INV-2"]);
+    }
+
+    #[test]
+    fn reports_clear_conflict_after_max_attempts() {
+        let error = retry_unique_number(
+            || Ok("INV-1".to_string()),
+            |_| Err::<(), _>(unique_error()),
+            "Nomor bentrok dengan penyimpanan lain",
+        )
+        .unwrap_err();
+
+        assert!(
+            error.starts_with("Nomor bentrok dengan penyimpanan lain setelah 4 percobaan."),
+            "pesan: {error}"
+        );
+        assert!(error.contains("Coba simpan lagi"), "pesan: {error}");
+    }
+
+    #[test]
+    fn passes_through_errors_other_than_unique() {
+        let error = retry_unique_number(
+            || Ok("INV-1".to_string()),
+            |_| Err::<(), _>(rusqlite::Error::QueryReturnedNoRows),
+            "Nomor bentrok",
+        )
+        .unwrap_err();
+
+        assert!(!error.contains("Coba simpan lagi"), "pesan: {error}");
+        assert!(error.contains("no rows"), "pesan: {error}");
+    }
 
     #[test]
     fn sync_failure_summaries_group_messages_without_event_details() {

@@ -1,6 +1,6 @@
 use crate::auth::{ALL, AppState, MANAGERS, require_role};
 use crate::stock;
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -548,24 +548,13 @@ fn insert_product(
     insert_product_with_suffix(conn, user_name, input, "")
 }
 
-fn insert_product_with_suffix(
-    conn: &mut Connection,
-    user_name: &str,
-    input: ProductInput,
-    device_code: &str,
-) -> Result<Product, String> {
-    let mut input = input;
-    validate(&input)?;
-    let tx = conn.transaction().map_err(|e| e.to_string())?;
-    if input.code.trim().is_empty() {
-        input.code = generate_product_code(&tx, device_code)?;
-    }
+fn insert_product_row(tx: &Transaction, input: &ProductInput, code: &str) -> rusqlite::Result<i64> {
     tx.execute(
         "INSERT INTO products (code, name, second_name, description, image, category_id, cost_price,
                                sell_price, reseller_price, stock, min_stock, active)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
-            input.code.trim(),
+            code,
             input.name.trim(),
             input.second_name.trim(),
             input.description.trim(),
@@ -579,8 +568,42 @@ fn insert_product_with_suffix(
             input.active as i64
         ],
     )
-    .map_err(|e| map_db_error(e, "Kode produk sudah dipakai."))?;
-    let id = tx.last_insert_rowid();
+    .map(|_| tx.last_insert_rowid())
+}
+
+/// Menyimpan produk dengan kode hasil `next_code`.
+///
+/// Kode otomatis bisa bentrok bila dua perangkat membuat produk pada saat hampir
+/// bersamaan; nomor dibuat ulang lalu insert dicoba lagi.
+fn insert_generated_product<F>(
+    tx: &Transaction,
+    next_code: F,
+    input: &ProductInput,
+) -> Result<(String, i64), String>
+where
+    F: FnMut() -> Result<String, String>,
+{
+    crate::database::retry_unique_number(
+        next_code,
+        |code| insert_product_row(tx, input, code),
+        "Kode produk bentrok dengan penyimpanan lain",
+    )
+}
+
+fn insert_product_with_suffix(
+    conn: &mut Connection,
+    user_name: &str,
+    input: ProductInput,
+    device_code: &str,
+) -> Result<Product, String> {
+    validate(&input)?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let id = if input.code.trim().is_empty() {
+        insert_generated_product(&tx, || generate_product_code(&tx, device_code), &input)?.1
+    } else {
+        insert_product_row(&tx, &input, input.code.trim())
+            .map_err(|e| map_db_error(e, "Kode produk sudah dipakai."))?
+    };
     if input.stock > 0 {
         stock::record_opening(&tx, id, input.stock, user_name).map_err(|e| e.to_string())?;
     }
@@ -1006,6 +1029,32 @@ mod tests {
             .collect::<rusqlite::Result<_>>()
             .unwrap();
         assert_eq!(balances, vec![(5, 5), (4, 9)]);
+    }
+
+    #[test]
+    fn retries_generated_code_that_is_already_used() {
+        let mut conn = test_db();
+        insert_product(&mut conn, "Owner", input("RM-001-0001", 0)).unwrap();
+
+        // Kode pertama sudah dipakai, jadi insert diulang dengan kode hasil
+        // penomoran ulang.
+        let tx = conn.transaction().unwrap();
+        let mut codes = ["RM-001-0001", "RM-001-0002"].into_iter();
+        let candidate = input("", 0);
+        let (code, id) =
+            insert_generated_product(&tx, || Ok(codes.next().unwrap().to_string()), &candidate)
+                .unwrap();
+        tx.commit().unwrap();
+
+        assert_eq!(code, "RM-001-0002");
+        let stored: String = conn
+            .query_row(
+                "SELECT code FROM products WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored, "RM-001-0002");
     }
 
     #[test]

@@ -9,6 +9,11 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 - **CSP aktif di webview.** Build produksi memakai `script-src 'self'` tanpa skrip inline, mengizinkan gaya inline untuk `style={{…}}` React dan iframe cetak, serta membatasi koneksi ke `'self'`, IPC Tauri, dan `api.github.com` untuk cek pembaruan APK. Skrip boot tema dipindah dari `index.html` ke `public/theme.js`, dan mode dev memakai `devCsp` yang lebih longgar untuk Vite HMR.
 
+### Diperbaiki
+
+- **Penomoran dokumen tahan penyimpanan bersamaan.** Nomor pesanan pembelian, invoice, dan kode produk otomatis yang ditolak database karena sudah dipakai (UNIQUE) kini dibuat ulang lalu dicoba lagi, maksimal empat percobaan di transaksi yang sama, dengan pesan yang meminta menyimpan ulang bila tetap bentrok. Kode produk yang diketik manual tetap ditolak dengan pesan "Kode produk sudah dipakai."
+- **Nomor pesanan pembelian berputar sampai bebas.** Penomoran memeriksa nomor yang sudah terpakai sebelum dipakai, sehingga nomor hasil sinkron dari perangkat lain — termasuk perangkat dengan kode yang sama — tidak lagi membuat penyimpanan gagal.
+
 ## [0.9.5] - 2026-12-08
 
 ### Diperbaiki
