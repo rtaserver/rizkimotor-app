@@ -7,13 +7,16 @@ on:
       minimum_runs:
         description: 'The minimum runs to keep for each workflow.'
         required: true
-        default: 6
+        default: 3
 
 jobs:
   del_runs:
     runs-on: ubuntu-latest
     steps:
       - name: Delete workflow runs
-        uses: iamazeem/delete-workflow-runs-action@v1
+        uses: Mattraks/delete-workflow-runs@v2.0.3
         with:
-          keep: ${{ github.event.inputs.minimum_runs }}
+          token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          retain_days: 1
+          keep_minimum_runs: ${{ github.event.inputs.minimum_runs }}
