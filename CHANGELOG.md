@@ -5,6 +5,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-08
+
 ### Keamanan
 
 - **Satu instance per folder data.** Kunci `rizkimotor.lock` di folder data mencegah dua proses menulis ke `rizkimotor.db` yang sama. Setiap platform mengunci tepat sekali: di desktop sebelum jendela dan webview dibuat sehingga peluncuran kedua tidak sempat memuat UI atau memanggil IPC, dan di Android dari app handle setelah build — `dirs::data_dir()` bisa kosong di sana — tetapi tetap sebelum database dibuka. Proses kedua langsung berhenti, lalu jendela yang sudah terbuka difokuskan (atau peringatan ditampilkan).
@@ -14,6 +16,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 - **Penomoran dokumen tahan penyimpanan bersamaan.** Nomor pesanan pembelian, invoice, dan kode produk otomatis yang ditolak database karena sudah dipakai (UNIQUE) kini dibuat ulang lalu dicoba lagi, maksimal empat percobaan di transaksi yang sama, dengan pesan yang meminta menyimpan ulang bila tetap bentrok. Kode produk yang diketik manual tetap ditolak dengan pesan "Kode produk sudah dipakai."
 - **Nomor pesanan pembelian berputar sampai bebas.** Penomoran memeriksa nomor yang sudah terpakai sebelum dipakai, sehingga nomor hasil sinkron dari perangkat lain — termasuk perangkat dengan kode yang sama — tidak lagi membuat penyimpanan gagal.
+- **Pragma SQLite dipasang eksplisit.** Setiap koneksi database kini menyalakan penegakan foreign key, memberi masa tunggu 5 detik saat berkas sedang dikunci koneksi lain, dan memakai mode WAL agar pembacaan laporan tidak memblokir penulisan kasir. Foreign key ternyata sudah ditegakkan lewat opsi kompilasi SQLite bawaan (`SQLITE_DEFAULT_FOREIGN_KEYS=1`); pragma dipasang agar perilakunya tidak bergantung pada opsi itu. Bila folder data menolak WAL, aplikasi tetap terbuka dengan mode jurnal lama.
 
 ## [0.9.5] - 2026-12-08
 
