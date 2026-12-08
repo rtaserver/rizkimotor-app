@@ -55,7 +55,7 @@ jobs:
 
           VERSION="$(node -p "require('./package.json').version")"
           TAG="v${VERSION}"
-          APK_NAME="RizkiMotor_${VERSION}_android-arm64.apk"
+          APK_NAME="RizkiMotor_${VERSION}_android-universal.apk"
 
           if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Versi package.json harus berupa SemVer tanpa awalan (contoh: 0.2.3)."
@@ -235,7 +235,7 @@ jobs:
           retention-days: 14
 
   build-android:
-    name: Build Android arm64 (signed APK)
+    name: Build Android universal (signed APK)
     if: needs.prepare.outputs.should_release == 'true'
     needs: prepare
     runs-on: ubuntu-latest
@@ -267,7 +267,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -312,14 +312,14 @@ jobs:
           } > src-tauri/gen/android/app/keystore.properties
 
       - name: Build signed release APK
-        run: npm run tauri -- android build --apk --target aarch64
+        run: npm run tauri -- android build --apk
 
       - name: Verify signature and collect APK
         shell: bash
         run: |
           set -euo pipefail
           VERSION="$(node -p "require('./package.json').version")"
-          APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' ! -name '*unsigned*' -print -quit)"
+          APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*universal*release*.apk' ! -name '*unsigned*' -print -quit)"
           if [ -z "$APK" ]; then
             echo "::error::APK release yang sudah ditandatangani tidak ditemukan."
             find src-tauri/gen/android/app/build/outputs -name '*.apk' || true
@@ -327,7 +327,7 @@ jobs:
           fi
           "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner" verify --print-certs "$APK"
           mkdir -p release
-          cp "$APK" "release/RizkiMotor_${VERSION}_android-arm64.apk"
+          cp "$APK" "release/RizkiMotor_${VERSION}_android-universal.apk"
           ls -lh release
 
       - name: Remove signing material
@@ -337,7 +337,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: release-android-arm64
+          name: release-android-universal
           path: release/*.apk
           if-no-files-found: error
           retention-days: 14
