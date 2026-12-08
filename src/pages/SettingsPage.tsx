@@ -475,7 +475,7 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
             />
           </div>
 
-            <div className="row">
+            <div className="action-row">
               <button type="button" className="btn btn-secondary" onClick={testPrint} disabled={busy}>
                 <IconPrint size={15} /> Tes Cetak
               </button>

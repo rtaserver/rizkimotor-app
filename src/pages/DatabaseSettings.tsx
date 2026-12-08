@@ -182,7 +182,7 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
     {online && status.sync.failed > 0 ? <p className="small error">{status.sync.failed} event gagal diterapkan. Periksa bentrok kode produk, nomor telepon, atau username.</p> : null}
     {online && status.sync.lastError ? <p className="small error">{status.sync.lastError}</p> : null}
 
-    <div className="row" style={{ marginTop: "0.7rem" }}>
+    <div className="action-row db-actions">
      {online && isOwner ? (
       <button type="button" className="btn btn-secondary" onClick={() => void syncNow()} disabled={busy}>Sinkron sekarang</button>
      ) : null}
