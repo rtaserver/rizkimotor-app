@@ -14,6 +14,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 - **Tombol "Buka folder" laporan bekerja di macOS dan Linux.** Perintah pembuka folder mengikuti sistem operasi, dan folder cadangan memakai folder data aplikasi, bukan `APPDATA` yang hanya ada di Windows.
 - **Printer bawaan mengikuti sistem operasi.** macOS dan Linux memakai mode printer jaringan, dan pilihan "Printer Windows" hanya tampil di Windows.
 - **Tema awal mengikuti preferensi sistem.** Tema yang sudah ditetapkan skrip di `index.html` dipakai React, sehingga tidak ada kedipan terang/gelap saat aplikasi dibuka.
+- **Ekspor CSV laporan aman dari formula.** Sel teks yang diawali `=`, `+`, `-`, `@`, tab, atau CR ditulis dengan awalan apostrof, sehingga Excel dan LibreOffice tidak menjalankannya sebagai formula. Sel angka tetap ditulis sebagai angka.
 
 ## [0.9.4] - 2026-12-08
 

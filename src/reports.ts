@@ -64,10 +64,17 @@ export const reportsApi = {
  openFolder: (path: string) => invoke<void>("open_report_folder", { path }),
 };
 
+/// Excel dan LibreOffice menjalankan sel yang diawali `=`, `+`, `-`, `@`, tab,
+/// atau CR sebagai formula. Sel teks semacam itu diawali apostrof agar dibaca
+/// sebagai teks biasa; sel angka dibiarkan apa adanya supaya tetap berupa angka.
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
 const csvCell = (value: string | number | null) => {
  const text = value == null ? "" : String(value);
- if (/[;"\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
- return text;
+ const safe =
+ typeof value === "string" && FORMULA_PREFIX.test(text) ? `'${text}` : text;
+ if (/[;"\n\r]/.test(safe)) return `"${safe.replace(/"/g, '""')}"`;
+ return safe;
 };
 
 function csvRows(rows: (string | number | null)[][]) {
