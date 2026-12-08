@@ -1,6 +1,5 @@
 name: Delete old workflow runs
-permissions:
-  actions: write
+
 on:
   workflow_dispatch:
     inputs:
@@ -10,13 +9,16 @@ on:
         default: 3
 
 jobs:
-  del_runs:
+  delete-runs:
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
     steps:
       - name: Delete workflow runs
-        uses: Mattraks/delete-workflow-runs@v2.0.3
+        uses: Mattraks/delete-workflow-runs@v2
         with:
           token: ${{ github.token }}
           repository: ${{ github.repository }}
-          retain_days: 1
-          keep_minimum_runs: ${{ github.event.inputs.minimum_runs }}
+          retain_days: 0
+          keep_minimum_runs: ${{ github.event.inputs.minimum_runs }} 
