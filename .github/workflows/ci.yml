@@ -13,6 +13,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Sama dengan workflow Release agar job Android memakai SDK/NDK yang identik.
+  NDK_VERSION: 28.2.13676358
+  BUILD_TOOLS_VERSION: 36.0.0
 
 jobs:
   changes:
