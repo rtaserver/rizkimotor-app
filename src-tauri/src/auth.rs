@@ -133,6 +133,18 @@ impl AppState {
     pub(crate) fn wake_sync(&self) {
         signal_sync(&self.sync_wake);
     }
+
+    /// Melupakan sesi tanpa menyentuh database. Dipakai setelah database
+    /// dipulihkan dari cadangan, karena pengguna pada cadangan bisa berbeda.
+    pub(crate) fn forget_session(&self) {
+        if let Ok(mut token) = self.token.lock() {
+            *token = None;
+        }
+        if let Ok(mut session) = self.session.lock() {
+            *session = None;
+        }
+        let _ = std::fs::remove_file(&self.token_file);
+    }
 }
 
 impl AppState {

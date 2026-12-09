@@ -14,7 +14,8 @@ export default function UpdateSection() {
   const isApk = channel === "apk";
   const installing = phase === "installing";
   const checking = phase === "checking";
-  const available = phase === "available" ? update : null;
+  // Versi baru tetap ditampilkan saat unduhan gagal, agar tombol bisa dicoba lagi.
+  const available = update;
   const releaseDate = formatDate(available?.date);
   const notes = available?.body?.trim();
   const badge = installing
@@ -40,7 +41,7 @@ export default function UpdateSection() {
           <p className="card-subtitle">
             Versi terpasang <strong>v{currentVersion}</strong>.
             {isApk
-              ? " Pembaruan Android diunduh sebagai berkas APK dari GitHub, lalu dipasang manual di perangkat."
+              ? " Pembaruan Android diunduh dan dipasang langsung dari aplikasi ini."
               : " Periksa dan pasang pembaruan langsung dari aplikasi."}
           </p>
         </div>
@@ -122,15 +123,17 @@ export default function UpdateSection() {
             <span style={progress?.percent != null ? { width: `${progress.percent}%` } : undefined} />
           </div>
           <p className="small muted update-progress-note">
-            Jangan tutup aplikasi. Aplikasi akan dimulai ulang otomatis setelah pembaruan terpasang.
+            {isApk
+              ? "Jangan tutup aplikasi selama APK diunduh. Pemasang Android muncul setelah unduhan selesai."
+              : "Jangan tutup aplikasi. Aplikasi akan dimulai ulang otomatis setelah pembaruan terpasang."}
           </p>
         </div>
       ) : null}
 
       {available && isApk ? (
         <p className="small muted update-apk-note">
-          Tombol <strong>Unduh APK</strong> membuka browser ke berkas APK rilis ini di GitHub. Setelah unduhan selesai,
-          buka berkasnya untuk memasang pembaruan; data toko tetap tersimpan.
+          Tombol <strong>Unduh &amp; Pasang</strong> mengunduh APK rilis ini di dalam aplikasi, lalu membuka pemasang
+          Android. Setujui pemasangan saat diminta; data toko tetap tersimpan.
         </p>
       ) : null}
 
@@ -142,7 +145,7 @@ export default function UpdateSection() {
         {available ? (
           <button type="button" className="btn btn-primary" onClick={() => void install()} disabled={installing}>
             <IconDownload size={15} />
-            {isApk ? "Unduh APK" : installing ? "Memasang..." : "Perbarui Sekarang"}
+            {isApk ? (installing ? "Mengunduh..." : "Unduh & Pasang") : installing ? "Memasang..." : "Perbarui Sekarang"}
           </button>
         ) : null}
       </div>

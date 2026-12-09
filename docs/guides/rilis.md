@@ -37,6 +37,8 @@ node scripts/release-notes.mjs v0.1.0
 
 ## Memasang APK Android
 
+Cara termudah: buka **Pengaturan > Pembaruan Aplikasi** di aplikasi, tekan **Unduh & Pasang**, lalu setujui pemasangan saat pemasang Android muncul. APK diunduh di dalam aplikasi. Langkah manual berikut dipakai untuk pemasangan pertama atau bila pembaruan dari aplikasi gagal:
+
 1. Unduh `RizkiMotor_<versi>_android-universal.apk` dari [halaman rilis terbaru](https://github.com/rtaserver/rizkimotor-app/releases/latest) di perangkat Android.
 2. Buka berkas APK dari notifikasi unduhan atau aplikasi file manager. Jika sistem meminta, izinkan pemasangan dari sumber tersebut.
 3. Lanjutkan pemasangan. Jika Rizki Motor sudah terpasang, APK baru memperbarui instalasi lama dan data tetap tersimpan selama APK ditandatangani dengan kunci yang sama.
@@ -45,7 +47,7 @@ Catatan:
 
 - APK universal mendukung ABI arm64-v8a, armeabi-v7a, x86, dan x86_64 pada Android 7.0 atau lebih baru.
 - Printer Bluetooth harus sudah dipasangkan dari pengaturan Bluetooth Android. Di pengaturan aplikasi, pilih mode **Printer Bluetooth**, lalu pilih printer dari daftar. Daftar hanya menampilkan perangkat yang sudah dipasangkan. Izinkan akses Bluetooth saat diminta.
-- Android dapat memeriksa versi terbaru dari dalam aplikasi (lihat [Pembaruan aplikasi](#pembaruan-aplikasi)); pemasangannya tetap manual karena APK diunduh lewat browser.
+- Android memeriksa versi terbaru, mengunduh APK, dan membuka pemasang sistem dari dalam aplikasi (lihat [Pembaruan aplikasi](#pembaruan-aplikasi)). Pemasangan tetap butuh persetujuan pengguna di layar Android.
 - Laporan CSV disimpan di data aplikasi dan belum bisa dibuka dari file manager. Cetak laporan dan simpan sebagai PDF memakai dialog cetak sistem.
 - APK ini belum diuji di perangkat Android fisik.
 
@@ -72,7 +74,7 @@ Isi `ANDROID_KEYSTORE_BASE64` dengan keystore dalam base64 satu baris:
 - macOS: `base64 -i rizkimotor-release.jks | tr -d '\n'`
 - PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("rizkimotor-release.jks"))`
 
-Simpan cadangan keystore beserta password-nya di tempat aman. Tanpa keystore yang sama, pengguna tidak bisa memasang APK baru di atas instalasi lama. Di Android, aplikasi hanya memeriksa versi terbaru dan membuka tautan unduhan APK di browser; pemasangannya tetap manual.
+Simpan cadangan keystore beserta password-nya di tempat aman. Tanpa keystore yang sama, pengguna tidak bisa memasang APK baru di atas instalasi lama. Di Android, aplikasi memeriksa versi terbaru, mengunduh APK di dalam aplikasi, lalu membuka pemasang sistem; pengguna cukup menyetujui pemasangan.
 
 Build APK universal lokal (membutuhkan Android SDK, NDK, JDK, dan keempat target Rust Android di [Reference](../reference/configuration.md#variabel-lingkungan-android)):
 
@@ -96,7 +98,7 @@ keyPassword=...
 Halaman **Pengaturan > Pembaruan Aplikasi** memeriksa rilis terbaru di GitHub, menampilkan catatan rilis, dan menyediakan tombol pembaruan. Pemeriksaan berjalan otomatis saat aplikasi dibuka; jika ada versi baru, dialog pembaruan muncul dengan pilihan **Nanti** atau memasang.
 
 - **Desktop (Windows, macOS, Linux)** — mulai v0.2.0, tombol **Perbarui Sekarang** mengunduh dan memasang pembaruan langsung dari dalam aplikasi, lalu memulai ulang aplikasi secara otomatis.
-- **Android** — mulai v0.9.3, tombol **Unduh APK** membuka browser ke berkas `RizkiMotor_<versi>_android-universal.apk` pada halaman rilis GitHub. Setelah unduhan selesai, buka berkas APK itu untuk memasang pembaruan. Pemeriksaan memakai GitHub API tanpa token, sehingga tunduk pada batas 60 permintaan per jam per alamat IP; jika batas tercapai, unduh APK langsung dari halaman rilis.
+- **Android** — tombol **Unduh & Pasang** mengunduh `RizkiMotor_<versi>_android-universal.apk` dari rilis GitHub di dalam aplikasi, menampilkan persentase unduhan, lalu membuka pemasang paket Android. Pemakaian pertama meminta izin **Pasang aplikasi tak dikenal** untuk RIZKI MOTOR; setelah diizinkan, tekan tombol sekali lagi. Pemeriksaan memakai GitHub API tanpa token, sehingga tunduk pada batas 60 permintaan per jam per alamat IP; jika batas tercapai, unduh APK langsung dari halaman rilis.
 
 Pembaruan memakai tanda tangan **minisign** (bukan code signing OS). Kunci publik disimpan di `src-tauri/tauri.conf.json`; kunci privat dan password-nya hanya boleh berada di GitHub Actions secrets:
 

@@ -3,6 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { databaseApi, syncLabel, type DatabaseConfigView, type DatabaseStatus, type DatabaseTestResult, type SyncFailureSummary } from "../database";
 import { humanError } from "../errors";
 import { Modal, useToast } from "../ui";
+import BackupSection from "./BackupSection";
 
 function when(value: string | null) {
  if (!value) return "Belum pernah";
@@ -245,6 +246,8 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
      {isOwner ? <button type="button" className="btn btn-primary" onClick={startEdit}>Ubah koneksi</button> : null}
     </div>
    </section>
+
+   {isOwner ? <BackupSection /> : null}
 
    <Modal open={open} title="Koneksi database" subtitle="Pilih penyimpanan data untuk toko ini." onClose={() => { if (!busy) setOpen(false); }}>
     <div className="stack">

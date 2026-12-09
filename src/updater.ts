@@ -1,4 +1,5 @@
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -18,7 +19,7 @@ export async function currentAppVersion() {
   return getVersion();
 }
 
-/** Desktop memasang pembaruan di dalam aplikasi; Android mengunduh APK lewat browser. */
+/** Desktop dan Android memasang pembaruan di dalam aplikasi. */
 export type UpdateChannel = "desktop" | "apk" | "none";
 
 export function updateChannel(): UpdateChannel {
@@ -74,9 +75,36 @@ export async function checkApkUpdate(currentVersion: string): Promise<ApkRelease
   }
 }
 
-/** Buka tautan unduhan APK di browser perangkat. */
-export async function openApkDownload(target: { apkUrl: string | null; releaseUrl?: string | null }) {
-  await openUrl(target.apkUrl ?? target.releaseUrl ?? RELEASE_PAGE_URL);
+type ApkProgressEvent = { downloaded: number; total?: number | null; percent?: number | null };
+
+/**
+ * Unduh APK rilis di dalam aplikasi, lalu buka pemasang Android. Bila rilis
+ * belum melampirkan APK, halaman rilis dibuka di browser sebagai cadangan.
+ */
+export async function installApkUpdate(
+  target: { apkUrl: string | null; releaseUrl?: string | null },
+  onProgress: (progress: UpdateProgress) => void,
+) {
+  const url = target.apkUrl;
+  if (!url) {
+    await openUrl(target.releaseUrl ?? RELEASE_PAGE_URL);
+    return;
+  }
+
+  let unlisten: UnlistenFn | undefined;
+  try {
+    unlisten = await listen<ApkProgressEvent>("apk-download-progress", (event) => {
+      const downloaded = event.payload.downloaded;
+      const total = event.payload.total ?? undefined;
+      const percent =
+        event.payload.percent ??
+        (total && total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : undefined);
+      onProgress({ phase: "downloading", downloaded, total, percent });
+    });
+    await invoke("apk_update_install", { url });
+  } finally {
+    unlisten?.();
+  }
 }
 
 export async function installUpdate(update: Update, onProgress: (progress: UpdateProgress) => void) {

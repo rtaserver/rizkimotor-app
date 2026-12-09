@@ -14,9 +14,9 @@ import {
   checkApkUpdate,
   checkForUpdate,
   currentAppVersion,
+  installApkUpdate,
   installUpdate,
   isUpdaterSupported,
-  openApkDownload,
   updateChannel,
   type UpdateChannel,
   type UpdateProgress,
@@ -194,14 +194,28 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     if (channel === "apk") {
       const target = apkUpdateRef.current;
       if (!target) return;
+
+      installingRef.current = true;
+      setError(null);
+      setProgress({ phase: "downloading", downloaded: 0 });
+      setPhase("installing");
+
       try {
-        await openApkDownload({ apkUrl: target.apkUrl, releaseUrl: target.releaseUrl });
-        if (mountedRef.current) setDialogOpen(false);
+        await installApkUpdate({ apkUrl: target.apkUrl, releaseUrl: target.releaseUrl }, (next) => {
+          if (mountedRef.current) setProgress(next);
+        });
+        if (!mountedRef.current) return;
+        // Pemasang Android kini di depan aplikasi; biarkan kartu kembali siap.
+        setProgress(null);
+        setPhase("available");
+        setDialogOpen(false);
       } catch (err) {
-        if (mountedRef.current) {
-          setPhase("error");
-          setError(humanUpdateError(err, "Tautan unduhan tidak bisa dibuka. Coba lagi."));
-        }
+        if (!mountedRef.current) return;
+        setProgress(null);
+        setPhase("error");
+        setError(humanUpdateError(err, "Pembaruan gagal diunduh. Periksa koneksi lalu coba lagi."));
+      } finally {
+        installingRef.current = false;
       }
       return;
     }

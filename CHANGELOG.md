@@ -5,6 +5,15 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+### Ditambahkan
+
+- **Cadangan database otomatis dengan tombol pulihkan.** Aplikasi menulis salinan database lewat `VACUUM INTO` ke folder `Cadangan` di samping `rizkimotor.db`, sekali setiap 24 jam dan setiap kali tombol **Cadangkan sekarang** ditekan. Lima cadangan terakhir disimpan, sisanya dihapus. Kartu **Pengaturan > Database > Cadangan database** menampilkan waktu dan ukuran tiap cadangan, serta tombol **Pulihkan** yang meminta konfirmasi. Sebelum memulihkan, aplikasi membuat cadangan pengaman, lalu mengganti seluruh isi database dan mengakhiri sesi agar pengguna login lagi. Pemulihan hanya tersedia untuk Owner.
+- **Pembaruan Android diunduh dan dipasang dari dalam aplikasi.** Tombol **Unduh & Pasang** pada kartu **Pengaturan > Pembaruan Aplikasi** dan dialog pembaruan kini mengunduh `RizkiMotor_<versi>_android-universal.apk` dari rilis GitHub di dalam aplikasi, menampilkan persentase unduhan, lalu membuka pemasang paket Android. Pemakaian pertama meminta izin **Pasang aplikasi tak dikenal** untuk RIZKI MOTOR; setelah diizinkan, tekan tombol sekali lagi. Browser dan file manager tidak diperlukan lagi. Desktop tetap memakai pembaruan bawaan seperti sebelumnya.
+
+### Diubah
+
+- **Build Android diperiksa di CI.** Job **Android** memasang SDK dan NDK, menjalankan `cargo check` untuk target `aarch64-linux-android`, lalu mengompilasi Kotlin dengan Gradle. Job frontend kini juga menjalankan `npx vitest run`. Workflow **Release** hanya berjalan setelah CI hijau, jadi kesalahan build Android tidak sampai ke rilis.
+
 ## [0.9.6] - 2026-12-08
 
 ### Keamanan

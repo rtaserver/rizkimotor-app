@@ -4,6 +4,8 @@
     <!-- Printer struk Bluetooth (Android 12+ memakai BLUETOOTH_CONNECT) -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Pembaruan APK diunduh dan dipasang dari dalam aplikasi -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
 
     <!-- AndroidTV support -->

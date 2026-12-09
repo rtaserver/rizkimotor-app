@@ -1,4 +1,6 @@
+mod apk;
 mod auth;
+mod backup;
 mod bluetooth;
 mod customers;
 mod database;
@@ -24,12 +26,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init());
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(bluetooth::init());
+    let builder = builder.plugin(apk::init()).plugin(bluetooth::init());
     #[cfg(desktop)]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
     let builder = builder.invoke_handler(tauri::generate_handler![
+        apk::apk_update_install,
+        backup::backup_list,
+        backup::backup_create,
+        backup::backup_restore,
         auth::auth_status,
         auth::setup_owner,
         auth::login,
@@ -115,6 +121,7 @@ pub fn run() {
         .unwrap_or_else(|err| instance::report_lock_failure(err));
     let state = auth::AppState::open(app.handle()).expect("gagal membuka database aplikasi");
     app.manage(state);
+    backup::start_daily(app.handle().clone());
     database::start_sync(app.handle().clone());
     realtime::start(app.handle().clone());
 

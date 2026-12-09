@@ -99,7 +99,23 @@ Database SQLite berisi seluruh data toko. Tidak terhapus saat aplikasi diperbaru
 | Linux | `~/.local/share/com.rizkimotor.app/rizkimotor.db` |
 | Android | folder data privat aplikasi, tidak terlihat dari file manager |
 
-`database.json` berada di folder yang sama. Cadangkan kedua berkas secara berkala, terutama sebelum [mereset riwayat penjualan](../learn/README.md#utang-piutang).
+`database.json` berada di folder yang sama. Cadangan database dibuat otomatis, jadi kedua berkas tidak perlu disalin manual; lihat [Cadangan database](#cadangan-database).
+
+## Cadangan database
+
+Folder `Cadangan` di dalam folder data aplikasi menyimpan salinan database. Aplikasi membuat satu salinan setiap 24 jam selama aplikasi terbuka, dan setiap kali tombol **Cadangkan sekarang** ditekan di **Pengaturan > Database**. Hanya lima salinan terakhir yang disimpan; salinan paling lama dihapus otomatis.
+
+| Hal | Nilai |
+| --- | --- |
+| Lokasi | `Cadangan` di dalam folder data aplikasi, samping `rizkimotor.db` |
+| Nama berkas | `rizkimotor-YYYYMMDD-HHMMSS.db` |
+| Isi | Salinan penuh database dari `VACUUM INTO`, satu berkas tanpa berkas WAL |
+| Jumlah simpan | 5 berkas terbaru |
+| Pemulihan | Tombol **Pulihkan** pada kartu **Cadangan database**, hanya untuk Owner |
+| Sebelum memulihkan | Aplikasi membuat berkas `rizkimotor-<waktu>-sebelum-pulih.db` |
+| Sesudah memulihkan | Sesi berakhir dan pengguna harus login lagi |
+
+Salinan hanya berguna bila berkasnya utuh. Pemulihan memeriksa `PRAGMA integrity_check` dan tabel `users` sebelum menyalin, dan menolak berkas lain. Pada mode Supabase, data dari cadangan ikut dikirim ulang oleh sinkronisasi setelah pemulihan, jadi pastikan cadangan memang data yang diinginkan.
 
 Laporan CSV disimpan di `Documents/Rizki Motor/Laporan` pada folder pengguna, dengan cadangan di `Laporan` dalam folder data aplikasi bila folder Dokumen tidak dapat ditulis.
 

@@ -24,7 +24,7 @@ Dokumentasi lengkap ada di [`docs/`](docs/README.md). Yang dijelaskan di sana: p
 | Windows 10/11 (x64) | NSIS `.exe`, MSI, portable `.exe` | Cetak thermal langsung lewat Windows spooler atau printer jaringan IP:9100 |
 | macOS 11+ (universal) | DMG untuk Apple Silicon & Intel | Printer jaringan IP:9100; cetak langsung hanya di Windows |
 | Linux x64 (glibc 2.35+) | AppImage, DEB, RPM | WebKitGTK 4.1 (Ubuntu 22.04 atau lebih baru); printer jaringan IP:9100 |
-| Android 7.0+ (universal: arm64-v8a, armeabi-v7a, x86, x86_64) | APK | Printer Bluetooth (sudah dipasangkan) atau jaringan IP:9100; pembaruan diperiksa dari aplikasi, APK diunduh lewat browser lalu dipasang manual |
+| Android 7.0+ (universal: arm64-v8a, armeabi-v7a, x86, x86_64) | APK | Printer Bluetooth (sudah dipasangkan) atau jaringan IP:9100; pembaruan diperiksa, APK diunduh, dan pemasang dibuka langsung dari aplikasi |
 
 Build desktop **belum ditandatangani** (unsigned). Tidak ada sertifikat code signing Windows, Developer ID macOS, maupun notarization. APK Android ditandatangani dengan keystore rilis proyek. Cara memasang build unsigned ada di [Rilis](docs/guides/rilis.md#menjalankan-build-unsigned).
 

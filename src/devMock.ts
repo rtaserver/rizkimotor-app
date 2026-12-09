@@ -162,6 +162,7 @@ const cashierProducts = products.map((p) => ({
 
 const saleDetails: Record<number, any> = { 1: saleDetail };
 let saleDrafts: any[] = [];
+let backups: any[] = [];
 let nextDraftId = 1;
 let nextId = 100;
 
@@ -203,6 +204,15 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
       return invoke("database_status", args);
     case "database_schema_sql":
       return "-- mock schema";
+    case "backup_list":
+      return backups;
+    case "backup_create": {
+      const entry = { name: `rizkimotor-${Date.now()}.db`, createdAt: new Date().toISOString(), sizeBytes: 184320 };
+      backups = [entry, ...backups].slice(0, 5);
+      return entry;
+    }
+    case "backup_restore":
+      return null;
     case "list_users": return users;
     case "create_user":
       users.push({ id: nextId++, name: a.input.name, username: a.input.username, role: a.input.role, active: true, modules: menuFor(a.input.role) });

@@ -47,7 +47,7 @@ export default function GlobalUpdateDialog() {
         ? "Pembaruan belum dapat diselesaikan."
         : update
           ? isApk
-            ? "Unduh berkas APK terbaru, lalu pasang di perangkat ini."
+            ? "Unduh dan pasang berkas APK terbaru langsung dari aplikasi."
             : "Versi baru siap dipasang di perangkat ini."
           : `Versi terpasang v${currentVersion} sudah yang terbaru.`;
 
@@ -73,7 +73,7 @@ export default function GlobalUpdateDialog() {
                 {date ? ` · Dirilis ${date}` : ""}
               </span>
             </div>
-            <span className="badge badge-brand">{isApk ? "Unduhan" : installing ? "Memasang" : "Tersedia"}</span>
+            <span className="badge badge-brand">{isApk ? "Pembaruan" : installing ? "Memasang" : "Tersedia"}</span>
           </div>
 
           {notes ? (
@@ -128,7 +128,9 @@ export default function GlobalUpdateDialog() {
             <span style={percent != null ? { width: `${percent}%` } : undefined} />
           </div>
           <p className="small muted update-progress-note">
-            Jangan tutup aplikasi selama pembaruan dipasang.
+            {isApk
+              ? "Jangan tutup aplikasi selama APK diunduh. Pemasang Android muncul setelah unduhan selesai."
+              : "Jangan tutup aplikasi selama pembaruan dipasang."}
           </p>
         </div>
       ) : null}
@@ -151,7 +153,7 @@ export default function GlobalUpdateDialog() {
             </button>
             <button type="button" className="btn btn-primary" onClick={() => void install()}>
               <IconDownload size={15} />
-              {isApk ? "Unduh APK" : "Perbarui Sekarang"}
+              {isApk ? "Unduh & Pasang" : "Perbarui Sekarang"}
             </button>
           </>
         ) : (
