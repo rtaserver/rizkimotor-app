@@ -15,7 +15,11 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ### Diubah
 
-- **Build Android diperiksa di CI.** Job **Android** memasang SDK dan NDK, menjalankan `cargo check` untuk target `aarch64-linux-android`, lalu mengompilasi Kotlin dengan Gradle. Job frontend kini juga menjalankan `npx vitest run`. Workflow **Release** hanya berjalan setelah CI hijau, jadi kesalahan build Android tidak sampai ke rilis.
+- **Build Android diperiksa di CI.** Job **Android** memasang SDK dan NDK, menyiapkan `ANDROID_NDK_HOME`, `CC_aarch64_linux_android`, dan PATH agar `ring` menemukan clang NDK, lalu menjalankan `cargo check` untuk target `aarch64-linux-android`. Job frontend kini juga menjalankan `npx vitest run`. Workflow **Release** hanya berjalan setelah CI hijau, jadi kesalahan build Android tidak sampai ke rilis.
+
+### Diperbaiki
+
+- **`gradlew` dapat dijalankan di Linux.** Berkas `src-tauri/gen/android/gradlew` dulu tercatat dengan mode `100644`, sehingga `./gradlew` ditolak dengan pesan *Permission denied*. Berkas kini tercatat sebagai `100755`.
 
 ## [0.9.6] - 2026-12-08
 
