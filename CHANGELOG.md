@@ -3,12 +3,15 @@
 Semua perubahan penting pada **Rizki Motor POS** didokumentasikan di berkas ini.
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-10
 
 ### Ditambahkan
 
 - **Cadangan database otomatis dengan tombol pulihkan.** Aplikasi menulis salinan database lewat `VACUUM INTO` ke folder `Cadangan` di samping `rizkimotor.db`, sekali setiap 24 jam dan setiap kali tombol **Cadangkan sekarang** ditekan. Lima cadangan terakhir disimpan, sisanya dihapus. Kartu **Pengaturan > Database > Cadangan database** menampilkan waktu dan ukuran tiap cadangan, serta tombol **Pulihkan** yang meminta konfirmasi. Sebelum memulihkan, aplikasi membuat cadangan pengaman, lalu mengganti seluruh isi database dan mengakhiri sesi agar pengguna login lagi. Pemulihan hanya tersedia untuk Owner.
 - **Pembaruan Android diunduh dan dipasang dari dalam aplikasi.** Tombol **Unduh & Pasang** pada kartu **Pengaturan > Pembaruan Aplikasi** dan dialog pembaruan kini mengunduh `RizkiMotor_<versi>_android-universal.apk` dari rilis GitHub di dalam aplikasi, menampilkan persentase unduhan, lalu membuka pemasang paket Android. Pemakaian pertama meminta izin **Pasang aplikasi tak dikenal** untuk RIZKI MOTOR; setelah diizinkan, tekan tombol sekali lagi. Browser dan file manager tidak diperlukan lagi. Desktop tetap memakai pembaruan bawaan seperti sebelumnya.
+
+- **Sinkronisasi lewat Firebase Firestore.** Mode database baru **Firestore** memakai Firestore REST v1 dan login Firebase Authentication email/password. Event disimpan di `stores/{id-toko}/events`, `serverAt` diisi server, dan gambar yang terlalu besar dikirim ulang tanpa gambar. Tidak ada realtime, dan status menampilkan **Polling Firestore**. Aturan keamanan serta panduan pasang ada di `firebase/`.
+- **Sinkronisasi lewat Google Sheets.** Mode database baru **Google Sheets** mengirim event perubahan ke Web App Apps Script dan menarik event perangkat lain, dengan token rahasia pada setiap permintaan. SQLite tetap menjadi database lokal, sedangkan Spreadsheet menyimpan sheet `events` dan salinan per entitas agar mudah dibaca. Skrip dan panduan pasang ada di `google-sheets/`. Tidak ada realtime, dan gambar tidak ikut tersinkron karena batas satu sel Spreadsheet.
 
 ### Diubah
 

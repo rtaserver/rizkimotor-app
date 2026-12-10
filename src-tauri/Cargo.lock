@@ -3204,7 +3204,7 @@ dependencies = [
 
 [[package]]
 name = "rizkimotor"
-version = "0.9.6"
+version = "0.10.0"
 dependencies = [
  "argon2",
  "base64 0.23.1",
