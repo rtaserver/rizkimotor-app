@@ -707,7 +707,7 @@ fn send_outbox_firestore(
         )?;
         let writes = events
             .iter()
-            .map(|event| crate::firebase::event_write(&base, &cfg.store_id, event))
+            .map(|event| crate::firebase::event_write(&cfg.firebase_project, &cfg.store_id, event))
             .collect::<Result<Vec<_>, String>>()?;
         let resp = client
             .post(format!("{base}:commit"))

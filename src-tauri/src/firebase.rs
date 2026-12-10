@@ -34,8 +34,17 @@ pub fn validate_project_id(raw: &str) -> Result<String, String> {
     Ok(value)
 }
 
+/// Nama resource database tanpa host. `Write.update.name` harus memakai bentuk
+/// ini; URL penuh ditolak dengan galat "lacks / at index ...".
+pub fn documents_path(project: &str) -> String {
+    format!("projects/{project}/databases/(default)/documents")
+}
+
 pub fn documents_base(project: &str) -> String {
-    format!("https://firestore.googleapis.com/v1/projects/{project}/databases/(default)/documents")
+    format!(
+        "https://firestore.googleapis.com/v1/{}",
+        documents_path(project)
+    )
 }
 
 struct CachedToken {
@@ -225,7 +234,7 @@ fn field_text(field: &Value) -> Option<String> {
 
 /// Satu `Write` untuk event. `serverAt` diisi server lewat transform agar
 /// urutannya sama di semua perangkat.
-pub fn event_write(base: &str, store_id: &str, event: &Value) -> Result<Value, String> {
+pub fn event_write(project: &str, store_id: &str, event: &Value) -> Result<Value, String> {
     let id = event.get("id").and_then(Value::as_str).unwrap_or_default();
     if id.is_empty() || id.contains('/') || id == "." || id == ".." {
         return Err("ID event tidak bisa dipakai sebagai nama dokumen Firestore.".into());
@@ -241,7 +250,7 @@ pub fn event_write(base: &str, store_id: &str, event: &Value) -> Result<Value, S
     let payload = event.get("payload").cloned().unwrap_or_else(|| json!({}));
     Ok(json!({
         "update": {
-            "name": format!("{base}/stores/{store_id}/events/{id}"),
+            "name": format!("{}/stores/{store_id}/events/{id}", documents_path(project)),
             "fields": {
                 "id": {"stringValue": id},
                 "storeId": {"stringValue": store_id},
@@ -353,7 +362,6 @@ mod tests {
 
     #[test]
     fn writes_event_document_with_server_time_transform() {
-        let base = documents_base("rizkimotor-1a2b3");
         let event = json!({
             "id": "abc123",
             "deviceId": "dev-1",
@@ -363,14 +371,23 @@ mod tests {
             "payload": {"id": 7, "name": "Oli"},
             "createdAt": "2026-12-10T07:00:00.000Z",
         });
-        let write = event_write(&base, "11111111-1111-4111-8111-111111111111", &event).unwrap();
+        let write = event_write(
+            "rizkimotor-1a2b3",
+            "11111111-1111-4111-8111-111111111111",
+            &event,
+        )
+        .unwrap();
 
+        // Firestore menolak URL penuh; `update.name` harus berupa nama resource.
+        let name = write
+            .pointer("/update/name")
+            .and_then(Value::as_str)
+            .unwrap();
         assert_eq!(
-            write.pointer("/update/name").and_then(Value::as_str),
-            Some(
-                "https://firestore.googleapis.com/v1/projects/rizkimotor-1a2b3/databases/(default)/documents/stores/11111111-1111-4111-8111-111111111111/events/abc123"
-            )
+            name,
+            "projects/rizkimotor-1a2b3/databases/(default)/documents/stores/11111111-1111-4111-8111-111111111111/events/abc123"
         );
+        assert!(!name.contains("https://"), "name: {name}");
         assert_eq!(
             write
                 .pointer("/update/fields/rowId/integerValue")
@@ -392,11 +409,25 @@ mod tests {
 
     #[test]
     fn rejects_event_id_that_is_not_a_document_name() {
-        let base = documents_base("rizkimotor-1a2b3");
         for id in ["", "a/b", ".", ".."] {
             let event = json!({ "id": id, "payload": {} });
-            assert!(event_write(&base, "store", &event).is_err(), "id: {id}");
+            assert!(
+                event_write("rizkimotor-1a2b3", "store", &event).is_err(),
+                "id: {id}"
+            );
         }
+    }
+
+    #[test]
+    fn builds_document_name_and_url_separately() {
+        assert_eq!(
+            documents_path("rizkimotor-1a2b3"),
+            "projects/rizkimotor-1a2b3/databases/(default)/documents"
+        );
+        assert_eq!(
+            documents_base("rizkimotor-1a2b3"),
+            "https://firestore.googleapis.com/v1/projects/rizkimotor-1a2b3/databases/(default)/documents"
+        );
     }
 
     #[test]
