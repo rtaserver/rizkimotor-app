@@ -187,7 +187,7 @@ pub fn firestore_error(body: &str, code: u16) -> String {
     match code {
         401 => format!("Firestore menolak ID token (HTTP 401). {short}"),
         403 => format!(
-            "Aturan Firestore menolak akses akun ini (HTTP 403). Periksa firebase/firestore.rules. {short}"
+            "Aturan Firestore menolak akun ini (HTTP 403). Buka Firebase Console > Firestore Database > Rules (bukan Realtime Database), tempel isi firebase/firestore.rules, lalu tekan Publish. {short}"
         ),
         404 => {
             "Project Firestore tidak ditemukan. Periksa Project ID pada Firebase Console.".into()

@@ -3,6 +3,15 @@
 Semua perubahan penting pada **Rizki Motor POS** didokumentasikan di berkas ini.
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [Unreleased]
+
+## [0.10.3] - 2026-12-10
+
+### Diubah
+
+- **Aturan Firestore tanpa syarat isi field.** `firebase/firestore.rules` kini hanya memeriksa status login pada `stores/{id-toko}/events/{id-event}`. Syarat `request.resource.data.id is string` dan `storeId is string` dihapus karena membuat penulisan ditolak HTTP 403, sedangkan aturan longgar berhasil. Pesan galat sinkronisasi juga menyebut langkah yang gagal (**Saat mengirim event** atau **Saat mengambil event**).
+- **Pesan HTTP 403 Firestore lebih menuntun.** Pesan kini menyebut **Firestore Database > Rules** (bukan **Realtime Database**) dan langkah **Publish**, karena aturan yang belum dipublikasikan menghasilkan galat yang sama. `firebase/README.md` menambah bagian pemecahan masalah berisi aturan uji sementara.
+
 ## [0.10.2] - 2026-12-10
 
 ### Diperbaiki

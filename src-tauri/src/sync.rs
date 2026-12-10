@@ -729,7 +729,10 @@ fn send_outbox_firestore(
             events = events.iter().map(without_media).collect();
             continue;
         }
-        return Err(crate::firebase::firestore_error(&body, code));
+        return Err(format!(
+            "Saat mengirim event: {}",
+            crate::firebase::firestore_error(&body, code)
+        ));
     }
     Err("Firestore menolak data karena terlalu besar, bahkan tanpa gambar.".into())
 }
@@ -766,7 +769,10 @@ fn fetch_events_firestore(
         if crate::firebase::token_rejected(&body, code) {
             crate::firebase::forget_token();
         }
-        return Err(crate::firebase::firestore_error(&body, code));
+        return Err(format!(
+            "Saat mengambil event: {}",
+            crate::firebase::firestore_error(&body, code)
+        ));
     }
     let events = crate::firebase::parse_events(&body)?;
     serde_json::from_value(Value::Array(events))

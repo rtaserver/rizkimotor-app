@@ -28,6 +28,43 @@ Aplikasi memakai Firestore REST v1 tanpa SDK, jadi tidak ada berkas
 Ulangi langkah 7 pada setiap perangkat baru. Untuk bergabung ke toko yang sudah
 ada, isi juga **ID toko** dari perangkat pertama.
 
+## Jika muncul HTTP 403
+
+Pesan `Missing or insufficient permissions` berarti permintaan sudah benar,
+tetapi aturan database masih menolak. Periksa hal berikut.
+
+1. **Tab aturan yang benar.** Buka **Firestore Database > Rules**, bukan
+   **Realtime Database > Rules**. Keduanya berbeda; project yang punya
+   `databaseURL` biasanya juga menampilkan tab Realtime Database.
+2. **Sudah ditekan Publish.** Menempel teks saja belum menyimpan aturan.
+   Setelah Publish, tunggu beberapa detik lalu tekan **Tes koneksi** lagi.
+3. **Project yang sama.** Project ID di aplikasi harus sama dengan project
+   tempat aturan dipublikasikan.
+4. **Akun ada di project itu.** Email yang dipakai harus terdaftar di
+   **Authentication > Users** project yang sama.
+
+Untuk memastikan masalahnya hanya di aturan, pakai aturan uji sementara ini,
+tekan **Publish**, lalu tekan **Tes koneksi** lagi:
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}
+```
+
+Bila tes berhasil, ganti kembali dengan `firestore.rules` dari folder ini dan
+publish lagi. Aturan uji itu membolehkan akun mana pun yang login mengubah
+semua data, jadi jangan dipakai terus.
+
+Aturan di folder ini hanya memeriksa status login, tanpa syarat isi field.
+Syarat isi field seperti `request.resource.data.id is string` pernah membuat
+penulisan ditolak 403, jadi jangan ditambahkan lagi.
+
 ## Cara kerja
 
 - Setiap perubahan lokal masuk ke outbox SQLite, lalu dikirim ke
