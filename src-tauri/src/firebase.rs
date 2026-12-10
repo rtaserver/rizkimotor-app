@@ -271,12 +271,7 @@ pub fn event_write(project: &str, store_id: &str, event: &Value) -> Result<Value
 /// Filter memakai `GREATER_THAN_OR_EQUAL` karena semua event dalam satu commit
 /// mendapat `serverAt` yang sama; event yang sudah terbaca disaring lewat tabel
 /// `sync_seen`.
-pub fn events_query(
-    store_id: &str,
-    entity: Option<&str>,
-    cursor: Option<&str>,
-    limit: u32,
-) -> Value {
+pub fn events_query(entity: Option<&str>, cursor: Option<&str>, limit: u32) -> Value {
     let mut query = json!({
         "from": [{"collectionId": "events"}],
         "limit": limit,
@@ -301,8 +296,17 @@ pub fn events_query(
         });
         query["orderBy"] = json!([{"field": {"fieldPath": "serverAt"}, "direction": "ASCENDING"}]);
     }
-    let _ = store_id;
     query
+}
+
+/// Badan `:runQuery`. Endpoint itu hanya menerima parent berupa dokumen, jadi
+/// koleksi `events` disebut di `structuredQuery` dan parent-nya dokumen toko.
+/// Menaruh koleksi di URL ditolak dengan galat "Document parent name ... lacks".
+pub fn run_query_body(project: &str, store_id: &str, query: Value) -> Value {
+    json!({
+        "parent": format!("{}/stores/{store_id}", documents_path(project)),
+        "structuredQuery": query,
+    })
 }
 
 fn document_event(document: &Value) -> Value {
@@ -432,7 +436,7 @@ mod tests {
 
     #[test]
     fn builds_cursor_query_from_server_at() {
-        let query = events_query("store", None, Some("2026-12-10T07:00:00.123456Z|abc"), 200);
+        let query = events_query(None, Some("2026-12-10T07:00:00.123456Z|abc"), 200);
         assert_eq!(
             query
                 .pointer("/where/fieldFilter/op")
@@ -451,7 +455,21 @@ mod tests {
                 .and_then(Value::as_str),
             Some("ASCENDING")
         );
-        assert!(events_query("store", None, None, 1).get("where").is_none());
+        assert!(events_query(None, None, 1).get("where").is_none());
+    }
+
+    #[test]
+    fn queries_events_under_store_document() {
+        let body = run_query_body("rizkimotor-1a2b3", "store-1", events_query(None, None, 200));
+        assert_eq!(
+            body.pointer("/parent").and_then(Value::as_str),
+            Some("projects/rizkimotor-1a2b3/databases/(default)/documents/stores/store-1")
+        );
+        assert_eq!(
+            body.pointer("/structuredQuery/from/0/collectionId")
+                .and_then(Value::as_str),
+            Some("events")
+        );
     }
 
     #[test]

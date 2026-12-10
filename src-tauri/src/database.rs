@@ -765,13 +765,13 @@ fn test_firestore_connection(
     } else {
         "_probe".to_string()
     };
-    let url = format!("{base}/stores/{probe}/events:runQuery");
-    let query = crate::firebase::events_query(&probe, None, None, 1);
-    let resp = client
-        .post(&url)
-        .bearer_auth(&token)
-        .json(&serde_json::json!({ "structuredQuery": query }))
-        .send();
+    let url = format!("{base}:runQuery");
+    let query = crate::firebase::run_query_body(
+        &project,
+        &probe,
+        crate::firebase::events_query(None, None, 1),
+    );
+    let resp = client.post(&url).bearer_auth(&token).json(&query).send();
     let resp = match resp {
         Ok(resp) => resp,
         Err(error) => {
@@ -808,11 +808,15 @@ fn test_firestore_connection(
         );
     }
     // Bergabung hanya boleh jika akun pengguna toko sudah tersinkron.
-    let users_query = crate::firebase::events_query(&probe, Some("users"), None, 1);
+    let users_query = crate::firebase::run_query_body(
+        &project,
+        &probe,
+        crate::firebase::events_query(Some("users"), None, 1),
+    );
     let resp = client
         .post(&url)
         .bearer_auth(&token)
-        .json(&serde_json::json!({ "structuredQuery": users_query }))
+        .json(&users_query)
         .send();
     let resp = match resp {
         Ok(resp) => resp,

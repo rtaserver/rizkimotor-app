@@ -749,11 +749,15 @@ fn fetch_events_firestore(
         &cfg.firebase_email,
         &cfg.firebase_password,
     )?;
-    let query = crate::firebase::events_query(&cfg.store_id, None, cursor, 200);
+    let query = crate::firebase::run_query_body(
+        &cfg.firebase_project,
+        &cfg.store_id,
+        crate::firebase::events_query(None, cursor, 200),
+    );
     let resp = client
-        .post(format!("{base}/stores/{}/events:runQuery", cfg.store_id))
+        .post(format!("{base}:runQuery"))
         .bearer_auth(&token)
-        .json(&json!({ "structuredQuery": query }))
+        .json(&query)
         .send()
         .map_err(|e| format!("Tidak dapat mengambil data dari Firestore: {e}"))?;
     let code = resp.status().as_u16();
