@@ -38,9 +38,15 @@ Berkas konfigurasi koneksi, dibuat otomatis di folder data aplikasi pada peluncu
 
 | Field | Tipe | Arti |
 | --- | --- | --- |
-| `mode` | `"local"` atau `"supabase"` | Sumber data. `local` berarti SQLite saja. |
+| `mode` | `"local"`, `"supabase"`, `"sheets"`, atau `"firestore"` | Sumber data. `local` berarti SQLite saja. |
 | `supabaseUrl` | string | Project URL. Kosong pada mode lokal. |
 | `supabaseKey` | string | Publishable/anon key. Kosong pada mode lokal. |
+| `sheetsUrl` | string | URL `/exec` Web App Apps Script. Kosong pada mode lain. |
+| `sheetsToken` | string | Token rahasia Apps Script, sama dengan Script Property `TOKEN`. |
+| `firebaseProject` | string | Project ID Firebase untuk mode `firestore`. |
+| `firebaseApiKey` | string | Web API key Firebase, dipakai untuk login email/password. |
+| `firebaseEmail` | string | Email akun Firebase toko. |
+| `firebasePassword` | string | Password akun Firebase. Tidak pernah ditampilkan di status. |
 | `storeId` | string | UUID toko. Kunci akses data antar perangkat. |
 | `storeName` | string | Nama toko pada mode online. |
 | `deviceId` | string | Identitas perangkat ini. |
@@ -87,6 +93,28 @@ Dibuat dengan menjalankan [`supabase/schema.sql`](../../supabase/schema.sql) sek
 Event yang lebih tua dari 90 hari boleh dipindahkan ke `rizkimotor_events_archive` dan dihapus dari tabel utama. Lakukan hanya saat semua perangkat sudah membacanya; lihat [membersihkan event lama](../../supabase/README.md#6-membersihkan-event-lama).
 
 Learn: [sinkronisasi](../learn/README.md#sinkronisasi).
+
+## Backend Google Sheets
+
+Mode `sheets` memakai Google Spreadsheet sebagai backend sinkronisasi. SQLite tetap database lokal; Spreadsheet menerima event yang sama seperti mode Supabase.
+
+- Skrip ada di [`google-sheets/Code.gs`](../../google-sheets/Code.gs). Panduan pasang ada di [`google-sheets/README.md`](../../google-sheets/README.md).
+- Skrip memakai aksi `ping`, `push`, dan `pull`. Setiap permintaan harus membawa token yang sama dengan Script Property `TOKEN`.
+- Sheet `events` menyimpan seluruh event. Sheet per entitas (`sales`, `products`, dan seterusnya) adalah salinan yang mudah dibaca, bukan sumber kebenaran.
+- Tidak ada websocket. Perangkat mengambil event baru lewat polling, dan status **Realtime** selalu `off`.
+- Karena satu sel dibatasi 50.000 karakter, `image` dan `avatar` tidak ikut dikirim. Gambar tetap ada di perangkat yang membuatnya.
+- `sheetsToken` disimpan sebagai teks biasa di `database.json`, sama seperti key Supabase. Jaga berkas itu tetap pribadi.
+
+## Backend Firebase Firestore
+
+Mode `firestore` memakai Firestore REST v1 sebagai backend sinkronisasi. SQLite tetap database lokal; Firestore menerima event yang sama seperti mode Supabase.
+
+- Aturan keamanan ada di [`firebase/firestore.rules`](../../firebase/firestore.rules). Panduan pasang ada di [`firebase/README.md`](../../firebase/README.md).
+- Login memakai Firebase Authentication email/password. Satu akun dipakai semua perangkat toko.
+- Event disimpan di `stores/{storeId}/events/{eventId}`. Field `serverAt` diisi server lewat `REQUEST_TIME`.
+- Kiriman memakai satu permintaan `commit` per batch, maksimal 100 event. Pengambilan memakai `runQuery` dengan `serverAt >= cursor` dan maksimal 200 dokumen, lalu disaring lewat tabel `sync_seen`.
+- Tidak ada websocket. Status **Realtime** selalu `off` dan UI menampilkan **Polling Firestore**.
+- `firebasePassword` disimpan sebagai teks biasa di `database.json`, sama seperti key Supabase. Jaga berkas itu tetap pribadi.
 
 ## rizkimotor.db
 

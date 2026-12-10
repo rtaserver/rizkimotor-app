@@ -5,6 +5,7 @@ mod bluetooth;
 mod customers;
 mod database;
 mod debts;
+mod firebase;
 mod instance;
 mod printer;
 mod products;

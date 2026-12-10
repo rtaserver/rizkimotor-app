@@ -584,7 +584,9 @@ struct RemoteEvent {
     entity: String,
     op: String,
     payload: Value,
+    #[serde(alias = "deviceId")]
     device_id: String,
+    #[serde(alias = "serverAt")]
     server_at: String,
 }
 
@@ -642,9 +644,209 @@ fn load_outbox(conn: &Connection) -> Result<Vec<OutboxRow>, String> {
     Ok(rows)
 }
 
+fn sheets_error(body: &str, code: u16) -> String {
+    let short: String = body.chars().take(240).collect();
+    if code == 404 {
+        return "URL Apps Script tidak ditemukan. Pakai alamat /exec dari deploy terbaru.".into();
+    }
+    format!("Google Sheets membalas HTTP {code}. {short}")
+}
+
+fn sheets_reply(body: &str) -> Result<Value, String> {
+    let reply: Value =
+        serde_json::from_str(body).map_err(|e| format!("Balasan Apps Script tidak valid: {e}"))?;
+    if reply.get("ok").and_then(Value::as_bool) == Some(true) {
+        Ok(reply)
+    } else {
+        Err(reply
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("Apps Script menolak permintaan.")
+            .to_string())
+    }
+}
+
+/// Spreadsheet dibatasi 50.000 karakter per sel, jadi media tidak ikut
+/// dikirim. Gambar tetap ada di perangkat yang membuatnya.
+fn without_media(event: &Value) -> Value {
+    let mut event = event.clone();
+    if let Some(payload) = event.get_mut("payload").and_then(Value::as_object_mut) {
+        payload.remove("image");
+        payload.remove("avatar");
+    }
+    event
+}
+
+fn send_outbox_firestore(
+    cfg: &DatabaseConfig,
+    client: &Client,
+    rows: &[OutboxRow],
+) -> Result<(), String> {
+    let base = crate::firebase::documents_base(&cfg.firebase_project);
+    let mut events: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            json!({
+                "id": row.id,
+                "storeId": cfg.store_id,
+                "deviceId": cfg.device_id,
+                "entity": row.entity,
+                "rowId": row.row_id,
+                "op": row.op,
+                "payload": serde_json::from_str::<Value>(&row.payload).unwrap_or_else(|_| json!({})),
+                "createdAt": row.created_at,
+            })
+        })
+        .collect();
+    for _ in 0..2 {
+        let token = crate::firebase::id_token(
+            client,
+            &cfg.firebase_api_key,
+            &cfg.firebase_email,
+            &cfg.firebase_password,
+        )?;
+        let writes = events
+            .iter()
+            .map(|event| crate::firebase::event_write(&base, &cfg.store_id, event))
+            .collect::<Result<Vec<_>, String>>()?;
+        let resp = client
+            .post(format!("{base}:commit"))
+            .bearer_auth(&token)
+            .json(&json!({ "writes": writes }))
+            .send()
+            .map_err(|e| format!("Tidak dapat mengirim data ke Firestore: {e}"))?;
+        let code = resp.status().as_u16();
+        let body = resp.text().unwrap_or_default();
+        if (200..300).contains(&code) {
+            return Ok(());
+        }
+        if crate::firebase::token_rejected(&body, code) {
+            crate::firebase::forget_token();
+        }
+        // Gambar/avatar data URL bisa membengkakkan dokumen. Kirim ulang tanpa
+        // media agar data transaksi lain tidak tertahan selamanya.
+        if crate::firebase::is_too_large(&body) {
+            events = events.iter().map(without_media).collect();
+            continue;
+        }
+        return Err(crate::firebase::firestore_error(&body, code));
+    }
+    Err("Firestore menolak data karena terlalu besar, bahkan tanpa gambar.".into())
+}
+
+/// Event milik perangkat ini ikut dikembalikan, lalu dilewati saat diterapkan
+/// dengan cursor tetap maju. Filter `deviceId` di server butuh indeks gabungan,
+/// jadi penyaringan dilakukan di sini.
+fn fetch_events_firestore(
+    cfg: &DatabaseConfig,
+    client: &Client,
+    cursor: Option<&str>,
+) -> Result<Vec<RemoteEvent>, String> {
+    let base = crate::firebase::documents_base(&cfg.firebase_project);
+    let token = crate::firebase::id_token(
+        client,
+        &cfg.firebase_api_key,
+        &cfg.firebase_email,
+        &cfg.firebase_password,
+    )?;
+    let query = crate::firebase::events_query(&cfg.store_id, None, cursor, 200);
+    let resp = client
+        .post(format!("{base}/stores/{}/events:runQuery", cfg.store_id))
+        .bearer_auth(&token)
+        .json(&json!({ "structuredQuery": query }))
+        .send()
+        .map_err(|e| format!("Tidak dapat mengambil data dari Firestore: {e}"))?;
+    let code = resp.status().as_u16();
+    let body = resp.text().unwrap_or_default();
+    if !(200..300).contains(&code) {
+        if crate::firebase::token_rejected(&body, code) {
+            crate::firebase::forget_token();
+        }
+        return Err(crate::firebase::firestore_error(&body, code));
+    }
+    let events = crate::firebase::parse_events(&body)?;
+    serde_json::from_value(Value::Array(events))
+        .map_err(|e| format!("Daftar event Firestore tidak valid: {e}"))
+}
+
+fn send_outbox_sheets(
+    cfg: &DatabaseConfig,
+    client: &Client,
+    rows: &[OutboxRow],
+) -> Result<(), String> {
+    let events: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            json!({
+                "id": row.id,
+                "storeId": cfg.store_id,
+                "deviceId": cfg.device_id,
+                "entity": row.entity,
+                "rowId": row.row_id,
+                "op": row.op,
+                "payload": serde_json::from_str::<Value>(&row.payload).unwrap_or_else(|_| json!({})),
+                "createdAt": row.created_at,
+            })
+        })
+        .map(|event| without_media(&event))
+        .collect();
+    let resp = client
+        .post(&cfg.sheets_url)
+        .json(&json!({
+            "token": cfg.sheets_token,
+            "action": "push",
+            "storeId": cfg.store_id,
+            "events": events,
+        }))
+        .send()
+        .map_err(|e| format!("Tidak dapat mengirim data ke Google Sheets: {e}"))?;
+    let code = resp.status().as_u16();
+    let body = resp.text().unwrap_or_default();
+    if !(200..300).contains(&code) {
+        return Err(sheets_error(&body, code));
+    }
+    sheets_reply(&body)?;
+    Ok(())
+}
+
+fn fetch_events_sheets(
+    cfg: &DatabaseConfig,
+    client: &Client,
+    cursor: Option<&str>,
+    include_own: bool,
+) -> Result<Vec<RemoteEvent>, String> {
+    let resp = client
+        .post(&cfg.sheets_url)
+        .json(&json!({
+            "token": cfg.sheets_token,
+            "action": "pull",
+            "storeId": cfg.store_id,
+            "deviceId": cfg.device_id,
+            "cursor": cursor.unwrap_or_default(),
+            "includeOwn": include_own,
+            "limit": 200,
+        }))
+        .send()
+        .map_err(|e| format!("Tidak dapat mengambil data dari Google Sheets: {e}"))?;
+    let code = resp.status().as_u16();
+    let body = resp.text().unwrap_or_default();
+    if !(200..300).contains(&code) {
+        return Err(sheets_error(&body, code));
+    }
+    let reply = sheets_reply(&body)?;
+    let events = reply.get("events").cloned().unwrap_or_else(|| json!([]));
+    serde_json::from_value(events).map_err(|e| format!("Daftar event Apps Script tidak valid: {e}"))
+}
+
 fn send_outbox(cfg: &DatabaseConfig, client: &Client, rows: &[OutboxRow]) -> Result<(), String> {
     if rows.is_empty() {
         return Ok(());
+    }
+    if cfg.is_sheets() {
+        return send_outbox_sheets(cfg, client, rows);
+    }
+    if cfg.is_firestore() {
+        return send_outbox_firestore(cfg, client, rows);
     }
     let mut events: Vec<Value> = rows
         .iter()
@@ -732,6 +934,12 @@ fn fetch_events(
     cursor: Option<&str>,
     include_own: bool,
 ) -> Result<Vec<RemoteEvent>, String> {
+    if cfg.is_sheets() {
+        return fetch_events_sheets(cfg, client, cursor, include_own);
+    }
+    if cfg.is_firestore() {
+        return fetch_events_firestore(cfg, client, cursor);
+    }
     let mut request = crate::database::with_key_headers(
         client
             .get(format!("{}/rest/v1/rizkimotor_events", cfg.supabase_url))
@@ -786,6 +994,9 @@ fn apply_events_with_mode(
     let mut stock_products = std::collections::HashSet::new();
     for event in events {
         if event.device_id == cfg.device_id && !include_own {
+            // Firestore juga mengembalikan event perangkat ini, jadi cursor tetap
+            // harus maju agar halaman yang sama tidak diambil berulang kali.
+            last_event = Some((event.server_at.clone(), event.id.clone()));
             continue;
         }
         let stock_product = if event.entity == "stock_movements" {
@@ -1002,7 +1213,7 @@ pub fn sync_once(state: &AppState, cfg: &DatabaseConfig) -> Result<(), String> {
     if !cfg.is_online() {
         return Ok(());
     }
-    if crate::database::looks_like_service_role(&cfg.supabase_key) {
+    if !cfg.is_sheets() && crate::database::looks_like_service_role(&cfg.supabase_key) {
         return Err(
             "Kunci database tidak valid. Gunakan publishable/anon key, bukan service_role.".into(),
         );
@@ -1211,6 +1422,12 @@ mod tests {
             mode: "supabase".into(),
             supabase_url: "https://example.supabase.co".into(),
             supabase_key: "test".into(),
+            sheets_url: String::new(),
+            sheets_token: String::new(),
+            firebase_project: String::new(),
+            firebase_api_key: String::new(),
+            firebase_email: String::new(),
+            firebase_password: String::new(),
             store_id: "11111111-1111-4111-8111-111111111111".into(),
             store_name: "Test".into(),
             device_id: "22222222-2222-4222-8222-222222222222".into(),

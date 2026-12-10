@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { databaseApi, syncLabel, type DatabaseConfigView, type DatabaseStatus, type DatabaseTestResult, type SyncFailureSummary } from "../database";
+import { databaseApi, onlineLabel, syncLabel, type DatabaseConfigView, type DatabaseMode, type DatabaseStatus, type DatabaseTestResult, type SyncFailureSummary } from "../database";
 import { humanError } from "../errors";
 import { Modal, useToast } from "../ui";
 import BackupSection from "./BackupSection";
@@ -18,9 +18,15 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
  const [error, setError] = useState<string | null>(null);
  const [busy, setBusy] = useState(false);
  const [open, setOpen] = useState(false);
- const [mode, setMode] = useState<"local" | "supabase">("local");
+ const [mode, setMode] = useState<DatabaseMode>("local");
  const [url, setUrl] = useState("");
  const [key, setKey] = useState("");
+ const [sheetsUrl, setSheetsUrl] = useState("");
+ const [sheetsToken, setSheetsToken] = useState("");
+ const [firebaseProject, setFirebaseProject] = useState("");
+ const [firebaseApiKey, setFirebaseApiKey] = useState("");
+ const [firebaseEmail, setFirebaseEmail] = useState("");
+ const [firebasePassword, setFirebasePassword] = useState("");
  const [storeId, setStoreId] = useState("");
  const [storeName, setStoreName] = useState("");
  const [test, setTest] = useState<DatabaseTestResult | null>(null);
@@ -44,7 +50,7 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
 
  // Segarkan status sinkronisasi saat panel terbuka, kecuali modal edit sedang aktif.
  useEffect(() => {
-  if (open || status?.mode !== "supabase") return;
+  if (open || status?.mode === "local") return;
   const timer = window.setInterval(() => { void load(); }, 5000);
   return () => window.clearInterval(timer);
  }, [open, status?.mode, load]);
@@ -54,6 +60,12 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
   setMode(config.mode);
   setUrl(config.supabaseUrl);
   setKey(config.supabaseKey);
+  setSheetsUrl(config.sheetsUrl);
+  setSheetsToken(config.sheetsToken);
+  setFirebaseProject(config.firebaseProject);
+  setFirebaseApiKey(config.firebaseApiKey);
+  setFirebaseEmail(config.firebaseEmail);
+  setFirebasePassword(config.firebasePassword);
   setStoreId(config.storeId);
   setStoreName(config.storeName);
   setTest(null);
@@ -67,14 +79,21 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
   setError(null);
   try {
    const result = await databaseApi.test({
+    mode,
     supabaseUrl: url,
     supabaseKey: key,
+    sheetsUrl,
+    sheetsToken,
+    firebaseProject,
+    firebaseApiKey,
+    firebaseEmail,
+    firebasePassword,
     storeId: storeId || undefined,
     // Hanya tes toko yang sedang terpasang yang boleh lolos walau belum punya akun tersinkron.
     allowEmpty: Boolean(config?.storeId && storeId.trim().toLowerCase() === config.storeId.toLowerCase()),
    });
    setTest(result);
-   if (result.ok && !result.schemaReady) {
+   if (mode === "supabase" && result.ok && !result.schemaReady) {
     setShowSchema(true);
     if (schema === null) setSchema(await databaseApi.schemaSql());
    } else {
@@ -88,12 +107,12 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
  }
 
  async function save() {
-  if (mode === "supabase" && (!test?.ok || !test.schemaReady)) {
-   setError("Tes koneksi dan skema Supabase terlebih dahulu.");
+  if (mode !== "local" && (!test?.ok || !test.schemaReady)) {
+   setError(mode === "sheets" ? "Tes koneksi Google Sheets terlebih dahulu." : mode === "firestore" ? "Tes koneksi Firestore terlebih dahulu." : "Tes koneksi dan skema Supabase terlebih dahulu.");
    return;
   }
   // Jangan simpan hasil tes untuk URL/ID toko lain.
-  if (mode === "supabase" && test && test.storeId !== storeId.trim().toLowerCase()) {
+  if (mode !== "local" && test && test.storeId !== storeId.trim().toLowerCase()) {
    setError("Tes ulang koneksi setelah mengubah URL atau ID toko.");
    return;
   }
@@ -104,14 +123,23 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
     mode,
     supabaseUrl: mode === "supabase" ? url : undefined,
     supabaseKey: mode === "supabase" ? key : undefined,
-    storeId: mode === "supabase" ? storeId.trim() : undefined,
-    storeName: mode === "supabase" ? storeName : undefined,
+    sheetsUrl: mode === "sheets" ? sheetsUrl : undefined,
+    sheetsToken: mode === "sheets" ? sheetsToken : undefined,
+    firebaseProject: mode === "firestore" ? firebaseProject : undefined,
+    firebaseApiKey: mode === "firestore" ? firebaseApiKey : undefined,
+    firebaseEmail: mode === "firestore" ? firebaseEmail : undefined,
+    firebasePassword: mode === "firestore" ? firebasePassword : undefined,
+    storeId: mode !== "local" ? storeId.trim() : undefined,
+    storeName: mode !== "local" ? storeName : undefined,
    });
    setStatus(next);
    setOpen(false);
    setTest(null);
    setShowSchema(false);
-   toast("success", mode === "supabase" ? "Koneksi Supabase disimpan. Sinkronisasi berjalan." : "Mode SQLite lokal aktif.");
+   toast(
+    "success",
+    mode === "sheets" ? "Koneksi Google Sheets disimpan. Sinkronisasi berjalan." : mode === "firestore" ? "Koneksi Firestore disimpan. Sinkronisasi berjalan." : mode === "supabase" ? "Koneksi Supabase disimpan. Sinkronisasi berjalan." : "Mode SQLite lokal aktif.",
+   );
    await load();
   } catch (err) {
    setError(humanError(err));
@@ -178,7 +206,15 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
   return <section className="card card-pad"><div className="loading-row"><span className="spinner" /> Memuat database...</div></section>;
  }
 
- const online = status.mode === "supabase";
+ const online = status.mode !== "local";
+ const isSheets = status.mode === "sheets";
+ const isFirestore = status.mode === "firestore";
+ const canTest =
+  mode === "sheets"
+   ? Boolean(sheetsUrl.trim() && sheetsToken.trim())
+   : mode === "firestore"
+    ? Boolean(firebaseProject.trim() && firebaseApiKey.trim() && firebaseEmail.trim() && firebasePassword.trim())
+    : Boolean(url.trim() && key.trim());
  const healthy = status.sync.state === "idle" && !status.sync.lastError && status.sync.failed === 0 && status.sync.pending === 0;
  const realtimeLabel = status.sync.realtime === "connected" ? "Aktif (websocket)" : status.sync.realtime === "connecting" ? "Menghubungkan..." : status.sync.realtime === "reconnecting" ? "Menyambung ulang" : "Polling 4 detik";
  const realtimeClass = status.sync.realtime === "connected" ? "success" : status.sync.realtime === "reconnecting" ? "warning" : "";
@@ -191,16 +227,18 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
     <div className="report-card-head">
      <div>
       <h3 className="section-title" style={{ marginBottom: "0.35rem" }}>Database</h3>
-      <p className="card-subtitle">SQLite lokal selalu menjadi cache. Supabase menyinkronkan data antar perangkat.</p>
+      <p className="card-subtitle">SQLite lokal selalu menjadi cache. Supabase, Google Sheets, atau Firestore menyinkronkan data antar perangkat.</p>
      </div>
-     <span className={`badge ${badgeClass}`}>{online ? "Supabase online" : "SQLite lokal"}</span>
+     <span className={`badge ${badgeClass}`}>{onlineLabel(status.mode)}</span>
     </div>
 
     {error ? <p className="error" role="alert" style={{ marginTop: "0.5rem" }}>{error}</p> : null}
 
     <div className="db-status-grid">
      <div><span>Status</span><strong className={online ? (status.sync.lastError ? "error" : status.sync.failed > 0 || status.sync.pending > 0 ? "warning" : healthy ? "success" : "") : ""}>{online ? syncLabel(status.sync) : "Offline di perangkat ini"}</strong></div>
-     {online ? <div><span>Realtime</span><strong className={realtimeClass}>{realtimeLabel}</strong></div> : null}
+     {online && !isSheets && !isFirestore ? <div><span>Realtime</span><strong className={realtimeClass}>{realtimeLabel}</strong></div> : null}
+     {isSheets ? <div><span>Metode</span><strong>Polling Apps Script</strong></div> : null}
+     {isFirestore ? <div><span>Metode</span><strong>Polling Firestore</strong></div> : null}
      <div><span>Sinkron terakhir</span><strong>{online ? when(status.sync.lastSync) : "—"}</strong></div>
      <div><span>Perangkat</span><strong>{status.deviceName}</strong></div>
      <div><span>Kode perangkat</span><strong className="mono">{status.deviceCode || "—"}</strong></div>
@@ -254,19 +292,37 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
      <div className="segmented" role="group" aria-label="Mode database">
       <button type="button" className={mode === "local" ? "active" : ""} onClick={() => { setMode("local"); setTest(null); }}>SQLite lokal</button>
       <button type="button" className={mode === "supabase" ? "active" : ""} onClick={() => { setMode("supabase"); setTest(null); }}>Supabase online</button>
+      <button type="button" className={mode === "sheets" ? "active" : ""} onClick={() => { setMode("sheets"); setTest(null); }}>Google Sheets</button>
+      <button type="button" className={mode === "firestore" ? "active" : ""} onClick={() => { setMode("firestore"); setTest(null); }}>Firestore</button>
      </div>
 
      {mode === "local" ? (
       <p className="small muted">Data tetap di perangkat ini. Mode ini tidak menyinkronkan transaksi ke perangkat lain.</p>
      ) : (
       <>
-       <label className="field"><span>URL proyek</span><input className="input" value={url} onChange={(e) => { setUrl(e.target.value); setTest(null); }} placeholder="https://xxxx.supabase.co" /></label>
-       <label className="field"><span>Publishable / anon key</span><input className="input" type="password" value={key} onChange={(e) => { setKey(e.target.value); setTest(null); }} autoComplete="off" /></label>
+       {mode === "supabase" ? (
+        <>
+         <label className="field"><span>URL proyek</span><input className="input" value={url} onChange={(e) => { setUrl(e.target.value); setTest(null); }} placeholder="https://xxxx.supabase.co" /></label>
+         <label className="field"><span>Publishable / anon key</span><input className="input" type="password" value={key} onChange={(e) => { setKey(e.target.value); setTest(null); }} autoComplete="off" /></label>
+        </>
+       ) : mode === "sheets" ? (
+        <>
+         <label className="field"><span>URL Web App Apps Script</span><input className="input" value={sheetsUrl} onChange={(e) => { setSheetsUrl(e.target.value); setTest(null); }} placeholder="https://script.google.com/macros/s/.../exec" /></label>
+         <label className="field"><span>Token Apps Script</span><input className="input" type="password" value={sheetsToken} onChange={(e) => { setSheetsToken(e.target.value); setTest(null); }} autoComplete="off" /></label>
+        </>
+       ) : (
+        <>
+         <label className="field"><span>Project ID Firebase</span><input className="input" value={firebaseProject} onChange={(e) => { setFirebaseProject(e.target.value); setTest(null); }} placeholder="rizkimotor-1a2b3" /></label>
+         <label className="field"><span>Web API key</span><input className="input" type="password" value={firebaseApiKey} onChange={(e) => { setFirebaseApiKey(e.target.value); setTest(null); }} placeholder="AIza..." autoComplete="off" /></label>
+         <label className="field"><span>Email akun Firebase</span><input className="input" type="email" value={firebaseEmail} onChange={(e) => { setFirebaseEmail(e.target.value); setTest(null); }} autoComplete="off" /></label>
+         <label className="field"><span>Password akun Firebase</span><input className="input" type="password" value={firebasePassword} onChange={(e) => { setFirebasePassword(e.target.value); setTest(null); }} autoComplete="off" /></label>
+        </>
+       )}
        <label className="field"><span>ID toko</span><input className="input mono" value={storeId} onChange={(e) => { setStoreId(e.target.value.trim()); setTest(null); }} placeholder={config?.storeId ? "ID toko saat ini" : "Kosongkan untuk membuat ID baru"} /></label>
        <label className="field"><span>Nama toko</span><input className="input" value={storeName} onChange={(e) => setStoreName(e.target.value)} /></label>
-       <p className="db-hint">Isi ID toko yang sama hanya dari perangkat baru untuk bergabung. {config?.storeId ? "Kosongkan ID untuk mempertahankan toko saat ini." : "Kosongkan ID untuk membuat toko online baru dari data perangkat ini."} Jangan memakai service_role/secret key.</p>
+       <p className="db-hint">Isi ID toko yang sama hanya dari perangkat baru untuk bergabung. {config?.storeId ? "Kosongkan ID untuk mempertahankan toko saat ini." : "Kosongkan ID untuk membuat toko online baru dari data perangkat ini."} {mode === "supabase" ? "Jangan memakai service_role/secret key." : mode === "firestore" ? "Semua perangkat toko memakai satu akun Firebase yang sama." : "Token harus sama dengan Script Property TOKEN di Apps Script."}</p>
        <div className="db-test-row">
-        <button type="button" className="btn btn-secondary" onClick={() => void runTest()} disabled={busy || !url.trim() || !key.trim()}>Tes koneksi</button>
+        <button type="button" className="btn btn-secondary" onClick={() => void runTest()} disabled={busy || !canTest}>Tes koneksi</button>
         {test ? <span className={`db-test ${test.ok && test.schemaReady ? "ok" : "warn"}`}>{test.message}</span> : null}
        </div>
        {showSchema && schema ? (
@@ -291,7 +347,7 @@ export default function DatabaseSettingsSection({ isOwner }: { isOwner: boolean 
      {error ? <p className="error" role="alert">{error}</p> : null}
      <div className="form-actions">
       <button type="button" className="btn btn-secondary" onClick={() => setOpen(false)} disabled={busy}>Batal</button>
-      <button type="button" className="btn btn-primary" onClick={() => void save()} disabled={busy || (mode === "supabase" && (!test?.ok || !test.schemaReady))}>
+      <button type="button" className="btn btn-primary" onClick={() => void save()} disabled={busy || (mode !== "local" && (!test?.ok || !test.schemaReady))}>
        {busy ? "Menyimpan..." : "Simpan koneksi"}
       </button>
      </div>

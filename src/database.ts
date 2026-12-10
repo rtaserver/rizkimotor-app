@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type DatabaseMode = "local" | "supabase";
+export type DatabaseMode = "local" | "supabase" | "sheets" | "firestore";
 
 export type DatabaseSyncStatus = {
  state: string;
@@ -28,6 +28,11 @@ export type DatabaseStatus = {
  deviceCode: string;
  supabaseUrl: string;
  hasKey: boolean;
+ sheetsUrl: string;
+ hasSheetsToken: boolean;
+ firebaseProject: string;
+ firebaseEmail: string;
+ hasFirebaseApiKey: boolean;
  joined: boolean;
  sync: DatabaseSyncStatus;
 };
@@ -36,6 +41,12 @@ export type DatabaseConfigView = {
  mode: DatabaseMode;
  supabaseUrl: string;
  supabaseKey: string;
+ sheetsUrl: string;
+ sheetsToken: string;
+ firebaseProject: string;
+ firebaseApiKey: string;
+ firebaseEmail: string;
+ firebasePassword: string;
  storeId: string;
  storeName: string;
  deviceId: string;
@@ -51,10 +62,30 @@ export type DatabaseTestResult = {
  storeId: string;
 };
 
+export type DatabaseTestInput = {
+ mode: DatabaseMode;
+ supabaseUrl?: string;
+ supabaseKey?: string;
+ sheetsUrl?: string;
+ sheetsToken?: string;
+ firebaseProject?: string;
+ firebaseApiKey?: string;
+ firebaseEmail?: string;
+ firebasePassword?: string;
+ storeId?: string;
+ allowEmpty?: boolean;
+};
+
 export type DatabaseSaveInput = {
  mode: DatabaseMode;
  supabaseUrl?: string;
  supabaseKey?: string;
+ sheetsUrl?: string;
+ sheetsToken?: string;
+ firebaseProject?: string;
+ firebaseApiKey?: string;
+ firebaseEmail?: string;
+ firebasePassword?: string;
  storeId?: string;
  storeName?: string;
 };
@@ -62,8 +93,7 @@ export type DatabaseSaveInput = {
 export const databaseApi = {
  status: () => invoke<DatabaseStatus>("database_status"),
  config: () => invoke<DatabaseConfigView>("database_config"),
- test: (input: { supabaseUrl: string; supabaseKey: string; storeId?: string; allowEmpty?: boolean }) =>
-  invoke<DatabaseTestResult>("database_test", { input }),
+ test: (input: DatabaseTestInput) => invoke<DatabaseTestResult>("database_test", { input }),
  save: (input: DatabaseSaveInput) => invoke<DatabaseStatus>("database_save", { input }),
  syncNow: () => invoke<DatabaseStatus>("database_sync_now"),
  syncFailures: () => invoke<SyncFailureSummary[]>("database_sync_failures"),
@@ -77,4 +107,11 @@ export const syncLabel = (status: DatabaseSyncStatus) => {
  if (status.state === "error") return "Perlu perhatian";
  if (status.pending > 0) return `${status.pending} perubahan menunggu`;
  return "Tersinkron";
+};
+
+export const onlineLabel = (mode: DatabaseMode) => {
+ if (mode === "sheets") return "Google Sheets online";
+ if (mode === "firestore") return "Firestore online";
+ if (mode === "supabase") return "Supabase online";
+ return "SQLite lokal";
 };

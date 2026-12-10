@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { databaseApi, type DatabaseTestResult } from "../database";
+import { databaseApi, type DatabaseMode, type DatabaseTestResult } from "../database";
 import { humanError } from "../errors";
 import logo from "../assets/logo.png";
 
@@ -18,9 +18,15 @@ const projectRefFrom = (url: string) => {
 };
 
 export function DatabaseSetupPage({ onDone }: Props) {
- const [mode, setMode] = useState<"local" | "supabase">("local");
+ const [mode, setMode] = useState<DatabaseMode>("local");
  const [url, setUrl] = useState("");
  const [key, setKey] = useState("");
+ const [sheetsUrl, setSheetsUrl] = useState("");
+ const [sheetsToken, setSheetsToken] = useState("");
+ const [firebaseProject, setFirebaseProject] = useState("");
+ const [firebaseApiKey, setFirebaseApiKey] = useState("");
+ const [firebaseEmail, setFirebaseEmail] = useState("");
+ const [firebasePassword, setFirebasePassword] = useState("");
  const [storeMode, setStoreMode] = useState<"new" | "join">("new");
  const [storeId, setStoreId] = useState("");
  const [storeName, setStoreName] = useState("");
@@ -30,7 +36,9 @@ export function DatabaseSetupPage({ onDone }: Props) {
  const [busy, setBusy] = useState(false);
  const [error, setError] = useState<string | null>(null);
 
- function pick(next: "local" | "supabase") {
+ const online = mode !== "local";
+
+ function pick(next: DatabaseMode) {
   setMode(next);
   setTest(null);
   setError(null);
@@ -41,9 +49,20 @@ export function DatabaseSetupPage({ onDone }: Props) {
   setBusy(true);
   setError(null);
   try {
-   const result = await databaseApi.test({ supabaseUrl: url, supabaseKey: key, storeId: storeMode === "join" ? storeId : undefined });
+   const result = await databaseApi.test({
+    mode,
+    supabaseUrl: url,
+    supabaseKey: key,
+    sheetsUrl,
+    sheetsToken,
+    firebaseProject,
+    firebaseApiKey,
+    firebaseEmail,
+    firebasePassword,
+    storeId: storeMode === "join" ? storeId : undefined,
+   });
    setTest(result);
-   if (result.ok && !result.schemaReady) {
+   if (mode === "supabase" && result.ok && !result.schemaReady) {
     setShowSchema(true);
     if (schema === null) setSchema(await databaseApi.schemaSql());
    } else {
@@ -61,15 +80,22 @@ export function DatabaseSetupPage({ onDone }: Props) {
   setError(null);
   // Hasil tes lama tidak boleh dipakai untuk URL atau ID toko yang sudah diganti.
   const testedStoreId = storeMode === "join" ? storeId.trim().toLowerCase() : "";
-  if (mode === "supabase" && (!test?.ok || test.projectRef !== projectRefFrom(url) || test.storeId !== testedStoreId)) {
-   setError("Tes koneksi Supabase untuk URL dan ID toko ini terlebih dahulu.");
+  if (
+   online &&
+   (!test?.ok ||
+    test.storeId !== testedStoreId ||
+    (mode === "supabase" && test.projectRef !== projectRefFrom(url)) ||
+    (mode === "firestore" && test.projectRef !== firebaseProject.trim().toLowerCase()))
+  ) {
+   const label = mode === "sheets" ? "Google Sheets" : mode === "firestore" ? "Firestore" : "Supabase";
+   setError(`Tes koneksi ${label} untuk data ini terlebih dahulu.`);
    return;
   }
-  if (mode === "supabase" && !test?.schemaReady) {
-   setError("Skema Supabase belum siap. Jalankan SQL skema lalu tes ulang.");
+  if (online && !test?.schemaReady) {
+   setError(mode === "sheets" ? "Spreadsheet belum siap. Jalankan fungsi siapkan() di Apps Script lalu tes ulang." : mode === "firestore" ? "Firestore belum siap. Periksa project dan aturan Firestore lalu tes ulang." : "Skema Supabase belum siap. Jalankan SQL skema lalu tes ulang.");
    return;
   }
-  if (mode === "supabase" && storeMode === "join" && !isStoreUuid(storeId.trim())) {
+  if (online && storeMode === "join" && !isStoreUuid(storeId.trim())) {
    setError("ID toko harus berupa UUID dari perangkat pertama.");
    return;
   }
@@ -79,8 +105,14 @@ export function DatabaseSetupPage({ onDone }: Props) {
     mode,
     supabaseUrl: mode === "supabase" ? url : undefined,
     supabaseKey: mode === "supabase" ? key : undefined,
-    storeId: mode === "supabase" && storeMode === "join" ? storeId : undefined,
-    storeName: mode === "supabase" ? storeName : undefined,
+    sheetsUrl: mode === "sheets" ? sheetsUrl : undefined,
+    sheetsToken: mode === "sheets" ? sheetsToken : undefined,
+    firebaseProject: mode === "firestore" ? firebaseProject : undefined,
+    firebaseApiKey: mode === "firestore" ? firebaseApiKey : undefined,
+    firebaseEmail: mode === "firestore" ? firebaseEmail : undefined,
+    firebasePassword: mode === "firestore" ? firebasePassword : undefined,
+    storeId: online && storeMode === "join" ? storeId : undefined,
+    storeName: online ? storeName : undefined,
    });
    onDone();
   } catch (err) {
@@ -91,6 +123,14 @@ export function DatabaseSetupPage({ onDone }: Props) {
  }
 
  const projectRef = test?.projectRef ?? "";
+ const canTest =
+  mode === "sheets"
+   ? Boolean(sheetsUrl.trim() && sheetsToken.trim())
+   : mode === "firestore"
+    ? Boolean(firebaseProject.trim() && firebaseApiKey.trim() && firebaseEmail.trim() && firebasePassword.trim())
+    : mode === "supabase"
+     ? Boolean(url.trim() && key.trim())
+     : false;
 
  return (
   <main className="auth-screen">
@@ -106,7 +146,7 @@ export function DatabaseSetupPage({ onDone }: Props) {
      <div className="auth-card-head">
       <span className="step-chip">Langkah 1 dari 2</span>
       <h1>Pilih database</h1>
-      <p>Data lokal tetap bisa dipakai tanpa internet. Aktifkan Supabase jika toko punya lebih dari satu perangkat.</p>
+      <p>Data lokal tetap bisa dipakai tanpa internet. Aktifkan Supabase, Google Sheets, atau Firestore jika toko punya lebih dari satu perangkat.</p>
      </div>
 
      <div className="db-choice-grid">
@@ -120,20 +160,66 @@ export function DatabaseSetupPage({ onDone }: Props) {
        <strong>Supabase online</strong>
        <span>Sinkron antar perangkat via Realtime, dengan polling dan cache lokal.</span>
       </button>
+      <button type="button" className={`db-choice${mode === "sheets" ? " active" : ""}`} onClick={() => pick("sheets")}>
+       <span className="db-choice-icon">▦</span>
+       <strong>Google Sheets</strong>
+       <span>Sinkron lewat Apps Script. Data bisa dibuka langsung di Spreadsheet.</span>
+      </button>
+      <button type="button" className={`db-choice${mode === "firestore" ? " active" : ""}`} onClick={() => pick("firestore")}>
+       <span className="db-choice-icon">◆</span>
+       <strong>Firebase Firestore</strong>
+       <span>Sinkron lewat Firestore. Cepat lewat REST dan login email/password.</span>
+      </button>
      </div>
 
      <form className="stack" onSubmit={submit}>
-      {mode === "supabase" && (
+      {mode !== "local" && (
        <>
-        <label>
-         URL proyek
-         <input value={url} onChange={(e) => { setUrl(e.target.value); setTest(null); }} placeholder="https://xxxx.supabase.co" required />
-        </label>
-        <label>
-         Publishable / anon key
-         <input type="password" value={key} onChange={(e) => { setKey(e.target.value); setTest(null); }} placeholder="sb_publishable_... atau anon key" required autoComplete="off" />
-        </label>
-        <p className="db-hint">Jangan memakai service_role/secret key di aplikasi desktop.</p>
+        {mode === "supabase" ? (
+         <>
+          <label>
+           URL proyek
+           <input value={url} onChange={(e) => { setUrl(e.target.value); setTest(null); }} placeholder="https://xxxx.supabase.co" required />
+          </label>
+          <label>
+           Publishable / anon key
+           <input type="password" value={key} onChange={(e) => { setKey(e.target.value); setTest(null); }} placeholder="sb_publishable_... atau anon key" required autoComplete="off" />
+          </label>
+          <p className="db-hint">Jangan memakai service_role/secret key di aplikasi desktop.</p>
+         </>
+        ) : mode === "sheets" ? (
+         <>
+          <label>
+           URL Web App Apps Script
+           <input value={sheetsUrl} onChange={(e) => { setSheetsUrl(e.target.value); setTest(null); }} placeholder="https://script.google.com/macros/s/.../exec" required />
+          </label>
+          <label>
+           Token Apps Script
+           <input type="password" value={sheetsToken} onChange={(e) => { setSheetsToken(e.target.value); setTest(null); }} placeholder="Isi sama dengan Script Property TOKEN" required autoComplete="off" />
+          </label>
+          <p className="db-hint">Deploy Apps Script sebagai Web App dengan akses Anyone. Lihat panduan di folder google-sheets.</p>
+         </>
+        ) : (
+         <>
+          <label>
+           Project ID Firebase
+           <input value={firebaseProject} onChange={(e) => { setFirebaseProject(e.target.value); setTest(null); }} placeholder="rizkimotor-1a2b3" required />
+          </label>
+          <label>
+           Web API key
+           <input type="password" value={firebaseApiKey} onChange={(e) => { setFirebaseApiKey(e.target.value); setTest(null); }} placeholder="AIza..." required autoComplete="off" />
+          </label>
+          <label>
+           Email akun Firebase
+           <input type="email" value={firebaseEmail} onChange={(e) => { setFirebaseEmail(e.target.value); setTest(null); }} placeholder="toko@contoh.com" required autoComplete="off" />
+          </label>
+          <label>
+           Password akun Firebase
+           <input type="password" value={firebasePassword} onChange={(e) => { setFirebasePassword(e.target.value); setTest(null); }} required autoComplete="off" />
+          </label>
+          <p className="db-hint">Aktifkan Authentication email/password dan Firestore di Firebase Console. Aturan dan panduan ada di folder firebase.</p>
+         </>
+        )}
         <div className="segmented" role="group" aria-label="Mode toko">
          <button type="button" className={storeMode === "new" ? "active" : ""} onClick={() => { setStoreMode("new"); setTest(null); }}>Buat toko baru</button>
          <button type="button" className={storeMode === "join" ? "active" : ""} onClick={() => { setStoreMode("join"); setTest(null); }}>Gabung toko</button>
@@ -149,7 +235,7 @@ export function DatabaseSetupPage({ onDone }: Props) {
          <input value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder="RIZKI MOTOR" />
         </label>
         <div className="db-test-row">
-         <button type="button" className="btn" onClick={runTest} disabled={busy || !url.trim() || !key.trim()}>
+         <button type="button" className="btn" onClick={runTest} disabled={busy || !canTest}>
           {busy ? "Menguji..." : "Tes koneksi"}
          </button>
          {test && <span className={`db-test ${test.ok && test.schemaReady ? "ok" : "warn"}`}>{test.message}</span>}

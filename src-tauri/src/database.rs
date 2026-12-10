@@ -17,6 +17,24 @@ pub struct DatabaseConfig {
     pub supabase_url: String,
     #[serde(default)]
     pub supabase_key: String,
+    /// URL Web App Apps Script (`.../exec`).
+    #[serde(default)]
+    pub sheets_url: String,
+    /// Token rahasia yang sama dengan Script Property `TOKEN`.
+    #[serde(default)]
+    pub sheets_token: String,
+    /// Project ID Firebase untuk mode `firestore`.
+    #[serde(default)]
+    pub firebase_project: String,
+    /// Web API key Firebase, dipakai untuk login email/password.
+    #[serde(default)]
+    pub firebase_api_key: String,
+    /// Email akun Firebase yang dipakai semua perangkat toko ini.
+    #[serde(default)]
+    pub firebase_email: String,
+    /// Password akun Firebase. Tidak pernah ditampilkan di status.
+    #[serde(default)]
+    pub firebase_password: String,
     #[serde(default)]
     pub store_id: String,
     #[serde(default)]
@@ -40,7 +58,16 @@ fn default_mode() -> String {
 
 impl DatabaseConfig {
     pub fn is_online(&self) -> bool {
-        self.mode == "supabase"
+        matches!(self.mode.as_str(), "supabase" | "sheets" | "firestore")
+    }
+
+    pub fn is_sheets(&self) -> bool {
+        self.mode == "sheets"
+    }
+
+    /// Firestore lewat REST tidak punya websocket, jadi realtime selalu mati.
+    pub fn is_firestore(&self) -> bool {
+        self.mode == "firestore"
     }
 
     pub fn blank() -> Self {
@@ -48,6 +75,12 @@ impl DatabaseConfig {
             mode: default_mode(),
             supabase_url: String::new(),
             supabase_key: String::new(),
+            sheets_url: String::new(),
+            sheets_token: String::new(),
+            firebase_project: String::new(),
+            firebase_api_key: String::new(),
+            firebase_email: String::new(),
+            firebase_password: String::new(),
             store_id: String::new(),
             store_name: String::new(),
             device_id: uuid::Uuid::new_v4().to_string(),
@@ -63,13 +96,20 @@ impl DatabaseConfig {
     }
 
     fn normalize_with_device_name(&mut self, detected_name: Option<String>) {
-        self.mode = if self.mode == "supabase" {
-            "supabase".into()
-        } else {
-            "local".into()
+        self.mode = match self.mode.as_str() {
+            "supabase" => "supabase".into(),
+            "sheets" => "sheets".into(),
+            "firestore" => "firestore".into(),
+            _ => "local".into(),
         };
         self.supabase_url = self.supabase_url.trim().trim_end_matches('/').to_string();
         self.supabase_key = self.supabase_key.trim().to_string();
+        self.sheets_url = self.sheets_url.trim().trim_end_matches('/').to_string();
+        self.sheets_token = self.sheets_token.trim().to_string();
+        self.firebase_project = self.firebase_project.trim().to_lowercase();
+        self.firebase_api_key = self.firebase_api_key.trim().to_string();
+        self.firebase_email = self.firebase_email.trim().to_string();
+        self.firebase_password = self.firebase_password.trim().to_string();
         self.store_id = self.store_id.trim().to_lowercase();
         if let Ok(id) = uuid::Uuid::parse_str(&self.store_id) {
             self.store_id = id.to_string();
@@ -280,6 +320,11 @@ pub struct DatabaseStatus {
     pub device_code: String,
     pub supabase_url: String,
     pub has_key: bool,
+    pub sheets_url: String,
+    pub has_sheets_token: bool,
+    pub firebase_project: String,
+    pub firebase_email: String,
+    pub has_firebase_api_key: bool,
     pub joined: bool,
     pub sync: sync::SyncStatus,
 }
@@ -290,6 +335,12 @@ pub struct DatabaseConfigView {
     pub mode: String,
     pub supabase_url: String,
     pub supabase_key: String,
+    pub sheets_url: String,
+    pub sheets_token: String,
+    pub firebase_project: String,
+    pub firebase_api_key: String,
+    pub firebase_email: String,
+    pub firebase_password: String,
     pub store_id: String,
     pub store_name: String,
     pub device_id: String,
@@ -335,6 +386,11 @@ fn status_from(state: &AppState) -> Result<DatabaseStatus, String> {
         device_code: cfg.device_code,
         supabase_url: cfg.supabase_url,
         has_key: !cfg.supabase_key.is_empty(),
+        sheets_url: cfg.sheets_url,
+        has_sheets_token: !cfg.sheets_token.is_empty(),
+        firebase_project: cfg.firebase_project,
+        firebase_email: cfg.firebase_email,
+        has_firebase_api_key: !cfg.firebase_api_key.is_empty(),
         joined: cfg.joined,
         sync: sync::SyncStatus {
             pending,
@@ -362,8 +418,24 @@ pub fn database_schema_sql() -> String {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DatabaseTestInput {
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
     pub supabase_url: String,
+    #[serde(default)]
     pub supabase_key: String,
+    #[serde(default)]
+    pub sheets_url: String,
+    #[serde(default)]
+    pub sheets_token: String,
+    #[serde(default)]
+    pub firebase_project: String,
+    #[serde(default)]
+    pub firebase_api_key: String,
+    #[serde(default)]
+    pub firebase_email: String,
+    #[serde(default)]
+    pub firebase_password: String,
     pub store_id: Option<String>,
     #[serde(default)]
     pub allow_empty: bool,
@@ -398,6 +470,30 @@ pub fn validate_url(raw: &str) -> Result<String, String> {
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err("URL proyek tidak boleh memuat username/password.".into());
+    }
+    Ok(value.to_string())
+}
+
+/// URL Web App Apps Script. Path `/exec` wajib ada karena alamat `/dev`
+/// hanya bisa dibuka pemilik skrip.
+pub fn validate_sheets_url(raw: &str) -> Result<String, String> {
+    let value = raw.trim().trim_end_matches('/');
+    let parsed = url::Url::parse(value).map_err(|_| "URL Apps Script tidak valid.".to_string())?;
+    if parsed.scheme() != "https" {
+        return Err("URL Apps Script harus memakai https.".into());
+    }
+    let host = parsed.host_str().unwrap_or_default();
+    if host != "script.google.com" {
+        return Err("URL harus alamat Web App dari script.google.com.".into());
+    }
+    if !parsed.path().ends_with("/exec") {
+        return Err("URL harus alamat /exec hasil deploy, bukan /dev.".into());
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err("URL Apps Script tidak boleh memuat query atau fragment.".into());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("URL Apps Script tidak boleh memuat username/password.".into());
     }
     Ok(value.to_string())
 }
@@ -458,6 +554,308 @@ pub fn test_connection(
         result.store_id = id.to_string();
     }
     result
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SheetsPing {
+    ok: bool,
+    #[serde(default)]
+    message: String,
+    #[serde(default)]
+    schema_ready: bool,
+    #[serde(default)]
+    has_users: bool,
+}
+
+fn sheets_result(
+    message: String,
+    ok: bool,
+    schema_ready: bool,
+    store: String,
+) -> DatabaseTestResult {
+    DatabaseTestResult {
+        ok,
+        schema_ready,
+        message,
+        project_ref: String::new(),
+        store_id: store,
+    }
+}
+
+/// Menguji Web App Apps Script: URL, token, dan isi spreadsheet.
+fn test_sheets_connection(
+    url: &str,
+    token: &str,
+    store_id: &str,
+    allow_empty: bool,
+) -> DatabaseTestResult {
+    let store = store_id.trim().to_lowercase();
+    let url = match validate_sheets_url(url) {
+        Ok(value) => value,
+        Err(message) => return sheets_result(message, false, false, store),
+    };
+    let token = token.trim();
+    if token.is_empty() {
+        return sheets_result("Token Apps Script wajib diisi.".into(), false, false, store);
+    }
+    let checking_store = !store.is_empty();
+    if checking_store && uuid::Uuid::parse_str(&store).is_err() {
+        return sheets_result(
+            "ID toko harus berupa UUID yang valid.".into(),
+            false,
+            false,
+            store,
+        );
+    }
+    let client = match Client::builder().timeout(Duration::from_secs(20)).build() {
+        Ok(client) => client,
+        Err(error) => return sheets_result(error.to_string(), false, false, store),
+    };
+    let response = client
+        .post(&url)
+        .json(&serde_json::json!({
+            "token": token,
+            "action": "ping",
+            "storeId": store,
+        }))
+        .send();
+    let response = match response {
+        Ok(response) => response,
+        Err(error) => {
+            return sheets_result(
+                format!("Tidak dapat menghubungi Apps Script: {error}"),
+                false,
+                false,
+                store,
+            );
+        }
+    };
+    let code = response.status().as_u16();
+    let body = response.text().unwrap_or_default();
+    if !(200..300).contains(&code) {
+        let short: String = body.chars().take(180).collect();
+        return sheets_result(
+            format!("Apps Script membalas HTTP {code}. {short}"),
+            false,
+            false,
+            store,
+        );
+    }
+    let ping: SheetsPing = match serde_json::from_str(&body) {
+        Ok(ping) => ping,
+        Err(_) => {
+            return sheets_result(
+                "Balasan bukan JSON. Pastikan skrip memakai doPost dan deploy sebagai Web App."
+                    .into(),
+                false,
+                false,
+                store,
+            );
+        }
+    };
+    if !ping.ok {
+        let message = if ping.message.is_empty() {
+            "Apps Script menolak permintaan.".to_string()
+        } else {
+            ping.message
+        };
+        return sheets_result(message, false, false, store);
+    }
+    if !ping.schema_ready {
+        return sheets_result(
+            "Spreadsheet belum punya sheet events. Jalankan fungsi siapkan() di editor Apps Script."
+                .into(),
+            false,
+            false,
+            store,
+        );
+    }
+    if checking_store && !ping.has_users && !allow_empty {
+        return sheets_result(
+            "Sheet siap, tetapi akun pengguna toko ini belum tersinkron. Pastikan perangkat pertama sudah membuat Owner dan sinkronisasi awalnya selesai."
+                .into(),
+            false,
+            true,
+            store,
+        );
+    }
+    let message = if checking_store && !ping.has_users {
+        "Sheet siap. Spreadsheet ini belum punya data untuk toko tersebut.".to_string()
+    } else {
+        "Terhubung. Spreadsheet siap menerima data.".to_string()
+    };
+    sheets_result(message, true, true, store)
+}
+
+fn firestore_result(
+    project: String,
+    message: String,
+    ok: bool,
+    schema_ready: bool,
+    store: String,
+) -> DatabaseTestResult {
+    DatabaseTestResult {
+        ok,
+        schema_ready,
+        message,
+        project_ref: project,
+        store_id: store,
+    }
+}
+
+/// Menguji login Firebase lalu membaca koleksi event toko.
+fn test_firestore_connection(
+    project: &str,
+    api_key: &str,
+    email: &str,
+    password: &str,
+    store_id: &str,
+    allow_empty: bool,
+) -> DatabaseTestResult {
+    let store = store_id.trim().to_lowercase();
+    let project = match crate::firebase::validate_project_id(project) {
+        Ok(value) => value,
+        Err(message) => return firestore_result(String::new(), message, false, false, store),
+    };
+    let api_key = api_key.trim();
+    let email = email.trim();
+    if api_key.is_empty() {
+        return firestore_result(
+            project,
+            "Web API key Firebase wajib diisi.".into(),
+            false,
+            false,
+            store,
+        );
+    }
+    if email.is_empty() || password.is_empty() {
+        return firestore_result(
+            project,
+            "Email dan password akun Firebase wajib diisi.".into(),
+            false,
+            false,
+            store,
+        );
+    }
+    let checking_store = !store.is_empty();
+    if checking_store && uuid::Uuid::parse_str(&store).is_err() {
+        return firestore_result(
+            project,
+            "ID toko harus berupa UUID yang valid.".into(),
+            false,
+            false,
+            store,
+        );
+    }
+    let client = match Client::builder().timeout(Duration::from_secs(20)).build() {
+        Ok(client) => client,
+        Err(error) => {
+            return firestore_result(project, error.to_string(), false, false, store);
+        }
+    };
+    let token = match crate::firebase::id_token(&client, api_key, email, password) {
+        Ok(token) => token,
+        Err(message) => return firestore_result(project, message, false, false, store),
+    };
+    let base = crate::firebase::documents_base(&project);
+    // Toko baru belum punya ID. Koleksi `_probe` hanya dibaca, tidak ditulis.
+    let probe = if checking_store {
+        store.clone()
+    } else {
+        "_probe".to_string()
+    };
+    let url = format!("{base}/stores/{probe}/events:runQuery");
+    let query = crate::firebase::events_query(&probe, None, None, 1);
+    let resp = client
+        .post(&url)
+        .bearer_auth(&token)
+        .json(&serde_json::json!({ "structuredQuery": query }))
+        .send();
+    let resp = match resp {
+        Ok(resp) => resp,
+        Err(error) => {
+            return firestore_result(
+                project,
+                format!("Tidak dapat menghubungi Firestore: {error}"),
+                false,
+                false,
+                store,
+            );
+        }
+    };
+    let code = resp.status().as_u16();
+    let body = resp.text().unwrap_or_default();
+    if !(200..300).contains(&code) {
+        if crate::firebase::token_rejected(&body, code) {
+            crate::firebase::forget_token();
+        }
+        return firestore_result(
+            project,
+            crate::firebase::firestore_error(&body, code),
+            false,
+            false,
+            store,
+        );
+    }
+    if !checking_store || allow_empty {
+        return firestore_result(
+            project,
+            "Terhubung. Firestore siap menerima data.".into(),
+            true,
+            true,
+            store,
+        );
+    }
+    // Bergabung hanya boleh jika akun pengguna toko sudah tersinkron.
+    let users_query = crate::firebase::events_query(&probe, Some("users"), None, 1);
+    let resp = client
+        .post(&url)
+        .bearer_auth(&token)
+        .json(&serde_json::json!({ "structuredQuery": users_query }))
+        .send();
+    let resp = match resp {
+        Ok(resp) => resp,
+        Err(error) => {
+            return firestore_result(
+                project,
+                format!("Tidak dapat menghubungi Firestore: {error}"),
+                false,
+                false,
+                store,
+            );
+        }
+    };
+    let code = resp.status().as_u16();
+    let body = resp.text().unwrap_or_default();
+    if !(200..300).contains(&code) {
+        return firestore_result(
+            project,
+            crate::firebase::firestore_error(&body, code),
+            false,
+            false,
+            store,
+        );
+    }
+    let has_users = crate::firebase::parse_events(&body)
+        .map(|events| !events.is_empty())
+        .unwrap_or(false);
+    if !has_users {
+        return firestore_result(
+            project,
+            "Firestore siap, tetapi akun pengguna toko ini belum tersinkron. Pastikan perangkat pertama sudah membuat Owner dan sinkronisasi awalnya selesai.".into(),
+            false,
+            true,
+            store,
+        );
+    }
+    firestore_result(
+        project,
+        "Terhubung. Firestore siap menerima data.".into(),
+        true,
+        true,
+        store,
+    )
 }
 
 fn probe(url: &str, key: &str, store_id: &str, allow_empty: bool) -> DatabaseTestResult {
@@ -615,6 +1013,24 @@ pub fn database_test(
     input: DatabaseTestInput,
 ) -> Result<DatabaseTestResult, String> {
     is_setup_or_owner(&state)?;
+    if input.mode == "sheets" {
+        return Ok(test_sheets_connection(
+            &input.sheets_url,
+            &input.sheets_token,
+            input.store_id.as_deref().unwrap_or_default(),
+            input.allow_empty,
+        ));
+    }
+    if input.mode == "firestore" {
+        return Ok(test_firestore_connection(
+            &input.firebase_project,
+            &input.firebase_api_key,
+            &input.firebase_email,
+            &input.firebase_password,
+            input.store_id.as_deref().unwrap_or_default(),
+            input.allow_empty,
+        ));
+    }
     Ok(test_connection(
         &input.supabase_url,
         &input.supabase_key,
@@ -629,6 +1045,12 @@ pub struct DatabaseSaveInput {
     pub mode: String,
     pub supabase_url: Option<String>,
     pub supabase_key: Option<String>,
+    pub sheets_url: Option<String>,
+    pub sheets_token: Option<String>,
+    pub firebase_project: Option<String>,
+    pub firebase_api_key: Option<String>,
+    pub firebase_email: Option<String>,
+    pub firebase_password: Option<String>,
     pub store_id: Option<String>,
     pub store_name: Option<String>,
 }
@@ -671,6 +1093,44 @@ fn begin_sync(state: &AppState) -> Result<std::sync::MutexGuard<'_, ()>, String>
         .map_err(|_| "Sinkronisasi sedang berjalan. Coba lagi setelah selesai.".to_string())
 }
 
+/// Menentukan ID toko untuk mode online. Toko hanya boleh diganti bila
+/// perangkat belum punya data; perangkat yang sudah berisi data hanya boleh
+/// bergabung lewat instalasi baru.
+fn resolve_online_store(
+    cfg: &DatabaseConfig,
+    conn: &rusqlite::Connection,
+    requested: &str,
+) -> Result<(String, bool), String> {
+    let requested_store = match requested.trim() {
+        "" => String::new(),
+        value => uuid::Uuid::parse_str(value)
+            .map(|id| id.to_string())
+            .map_err(|_| "ID toko harus berupa UUID yang valid.".to_string())?,
+    };
+    let next_store = if requested_store.is_empty() {
+        if cfg.store_id.is_empty() {
+            uuid::Uuid::new_v4().to_string()
+        } else {
+            cfg.store_id.clone()
+        }
+    } else {
+        requested_store.clone()
+    };
+    if cfg.store_id != next_store {
+        let local_users: i64 = conn
+            .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+            .unwrap_or(0);
+        let has_data = local_users > 0 || has_business_data(conn);
+        if has_data && !cfg.store_id.is_empty() {
+            return Err("Toko tidak bisa diganti karena perangkat ini sudah punya data. Buat cadangan/reset terlebih dahulu.".into());
+        }
+        if has_data && cfg.store_id.is_empty() && !requested_store.is_empty() {
+            return Err("Perangkat ini sudah punya data lokal. Untuk bergabung ke toko online yang sudah ada, gunakan instalasi baru; atau kosongkan ID toko untuk membuat toko online baru dari data ini.".into());
+        }
+    }
+    Ok((next_store, !requested_store.is_empty()))
+}
+
 #[tauri::command]
 pub fn database_save(
     state: State<AppState>,
@@ -683,57 +1143,80 @@ pub fn database_save(
         .map_err(|_| "Konfigurasi database tidak tersedia.")?
         .clone();
     let previous_store = cfg.store_id.clone();
-    let mode = if input.mode == "supabase" {
-        "supabase"
-    } else {
-        "local"
+    let mode = match input.mode.as_str() {
+        "supabase" => "supabase",
+        "sheets" => "sheets",
+        "firestore" => "firestore",
+        _ => "local",
     };
     let mut project_changed = false;
-    if mode == "supabase" {
-        let url = validate_url(input.supabase_url.as_deref().unwrap_or(&cfg.supabase_url))?;
-        let supplied_key = input.supabase_key.as_deref().unwrap_or("").trim();
-        if !supplied_key.is_empty() {
-            if looks_like_service_role(supplied_key) {
-                return Err("Jangan memakai service_role/secret key di aplikasi. Gunakan publishable/anon key.".into());
+    if mode != "local" {
+        if mode == "supabase" {
+            let url = validate_url(input.supabase_url.as_deref().unwrap_or(&cfg.supabase_url))?;
+            let supplied_key = input.supabase_key.as_deref().unwrap_or("").trim();
+            if !supplied_key.is_empty() {
+                if looks_like_service_role(supplied_key) {
+                    return Err("Jangan memakai service_role/secret key di aplikasi. Gunakan publishable/anon key.".into());
+                }
+                cfg.supabase_key = supplied_key.to_string();
             }
-            cfg.supabase_key = supplied_key.to_string();
-        }
-        if cfg.supabase_key.is_empty() {
-            return Err("Publishable/anon key wajib diisi.".into());
-        }
-        let requested_store = match input.store_id.as_deref().unwrap_or("").trim() {
-            "" => String::new(),
-            value => uuid::Uuid::parse_str(value)
-                .map(|id| id.to_string())
-                .map_err(|_| "ID toko harus berupa UUID yang valid.".to_string())?,
-        };
-        let next_store = if requested_store.is_empty() {
-            if cfg.store_id.is_empty() {
-                uuid::Uuid::new_v4().to_string()
-            } else {
-                cfg.store_id.clone()
+            if cfg.supabase_key.is_empty() {
+                return Err("Publishable/anon key wajib diisi.".into());
             }
+            project_changed = !cfg.supabase_url.is_empty() && cfg.supabase_url != url;
+            cfg.supabase_url = url;
+        } else if mode == "sheets" {
+            let url = validate_sheets_url(input.sheets_url.as_deref().unwrap_or(&cfg.sheets_url))?;
+            let supplied_token = input.sheets_token.as_deref().unwrap_or("").trim();
+            if !supplied_token.is_empty() {
+                cfg.sheets_token = supplied_token.to_string();
+            }
+            if cfg.sheets_token.is_empty() {
+                return Err("Token Apps Script wajib diisi.".into());
+            }
+            project_changed = !cfg.sheets_url.is_empty() && cfg.sheets_url != url;
+            cfg.sheets_url = url;
         } else {
-            requested_store.clone()
-        };
-        if cfg.store_id != next_store {
+            let project = crate::firebase::validate_project_id(
+                input
+                    .firebase_project
+                    .as_deref()
+                    .unwrap_or(&cfg.firebase_project),
+            )?;
+            let supplied_key = input.firebase_api_key.as_deref().unwrap_or("").trim();
+            if !supplied_key.is_empty() {
+                cfg.firebase_api_key = supplied_key.to_string();
+            }
+            if cfg.firebase_api_key.is_empty() {
+                return Err("Web API key Firebase wajib diisi.".into());
+            }
+            let email = input
+                .firebase_email
+                .as_deref()
+                .unwrap_or(&cfg.firebase_email)
+                .trim();
+            if email.is_empty() {
+                return Err("Email akun Firebase wajib diisi.".into());
+            }
+            cfg.firebase_email = email.to_string();
+            let supplied_password = input.firebase_password.as_deref().unwrap_or("").trim();
+            if !supplied_password.is_empty() {
+                cfg.firebase_password = supplied_password.to_string();
+            }
+            if cfg.firebase_password.is_empty() {
+                return Err("Password akun Firebase wajib diisi.".into());
+            }
+            project_changed = !cfg.firebase_project.is_empty() && cfg.firebase_project != project;
+            cfg.firebase_project = project;
+        }
+        let requested = input.store_id.as_deref().unwrap_or("");
+        let (next_store, joined) = {
             let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-            let local_users: i64 = conn
-                .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
-                .unwrap_or(0);
-            let has_data = local_users > 0 || has_business_data(&conn);
-            if has_data && !cfg.store_id.is_empty() {
-                return Err("Toko tidak bisa diganti karena perangkat ini sudah punya data. Buat cadangan/reset terlebih dahulu.".into());
-            }
-            if has_data && cfg.store_id.is_empty() && !requested_store.is_empty() {
-                return Err("Perangkat ini sudah punya data lokal. Untuk bergabung ke toko online yang sudah ada, gunakan instalasi baru; atau kosongkan ID toko untuk membuat toko online baru dari data ini.".into());
-            }
-        }
+            resolve_online_store(&cfg, &conn, requested)?
+        };
         if cfg.store_id.is_empty() || cfg.store_id != next_store {
-            cfg.joined = !requested_store.is_empty();
+            cfg.joined = joined;
         }
-        project_changed = !cfg.supabase_url.is_empty() && cfg.supabase_url != url;
-        cfg.supabase_url = url;
         cfg.store_id = next_store;
         cfg.store_name = input
             .store_name
@@ -741,7 +1224,7 @@ pub fn database_save(
             .unwrap_or(&cfg.store_name)
             .trim()
             .to_string();
-        cfg.mode = "supabase".into();
+        cfg.mode = mode.to_string();
     } else {
         cfg.mode = "local".into();
     }
@@ -777,7 +1260,8 @@ pub fn database_save(
             "local".into()
         };
         status.last_error = None;
-        status.realtime = if cfg.is_online() {
+        // Google Sheets tidak punya websocket; perubahan diambil lewat polling.
+        status.realtime = if cfg.is_online() && !cfg.is_sheets() && !cfg.is_firestore() {
             "connecting".into()
         } else {
             "off".into()
@@ -804,6 +1288,12 @@ pub fn database_config(state: State<AppState>) -> Result<DatabaseConfigView, Str
         mode: cfg.mode,
         supabase_url: cfg.supabase_url,
         supabase_key: cfg.supabase_key,
+        sheets_url: cfg.sheets_url,
+        sheets_token: cfg.sheets_token,
+        firebase_project: cfg.firebase_project,
+        firebase_api_key: cfg.firebase_api_key,
+        firebase_email: cfg.firebase_email,
+        firebase_password: cfg.firebase_password,
         store_id: cfg.store_id,
         store_name: cfg.store_name,
         device_id: cfg.device_id,
@@ -1268,5 +1758,38 @@ mod tests {
         assert!(!result.ok);
         let result = test_connection("https://example.supabase.co", "sb_secret_x", "", false);
         assert!(!result.ok);
+    }
+
+    #[test]
+    fn sheets_mode_is_online_and_normalizes_url() {
+        let mut cfg = DatabaseConfig::blank();
+        cfg.mode = "sheets".into();
+        cfg.sheets_url = "  https://script.google.com/macros/s/ABC/exec/  ".into();
+        cfg.sheets_token = "  rahasia  ".into();
+        cfg.normalize();
+        assert_eq!(cfg.mode, "sheets");
+        assert!(cfg.is_online());
+        assert!(cfg.is_sheets());
+        assert_eq!(
+            cfg.sheets_url,
+            "https://script.google.com/macros/s/ABC/exec"
+        );
+        assert_eq!(cfg.sheets_token, "rahasia");
+    }
+
+    #[test]
+    fn sheets_url_requires_exec_deployment() {
+        assert!(validate_sheets_url("https://script.google.com/macros/s/ABC/exec").is_ok());
+        assert!(validate_sheets_url("https://script.google.com/macros/s/ABC/dev").is_err());
+        assert!(validate_sheets_url("http://script.google.com/macros/s/ABC/exec").is_err());
+        assert!(validate_sheets_url("not a url").is_err());
+        let result = test_sheets_connection(
+            "https://script.google.com/macros/s/ABC/exec",
+            " ",
+            "",
+            false,
+        );
+        assert!(!result.ok);
+        assert!(result.message.contains("Token"));
     }
 }

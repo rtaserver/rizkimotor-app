@@ -39,6 +39,8 @@ pub fn start(app: AppHandle) {
             };
             if !cfg.configured
                 || !cfg.is_online()
+                || cfg.is_sheets()
+                || cfg.is_firestore()
                 || cfg.store_id.is_empty()
                 || cfg.supabase_url.is_empty()
                 || cfg.supabase_key.is_empty()

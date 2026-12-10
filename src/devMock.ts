@@ -191,11 +191,12 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
     case "database_status":
       return {
         configured: true, mode: "local", storeId: "", storeName: "", deviceId: "dev-device",
-        deviceName: "Dev Device", deviceCode: "123", supabaseUrl: "", hasKey: false, joined: false,
+        deviceName: "Dev Device", deviceCode: "123", supabaseUrl: "", hasKey: false,
+        sheetsUrl: "", hasSheetsToken: false, firebaseProject: "", firebaseEmail: "", hasFirebaseApiKey: false, joined: false,
         sync: { state: "local", lastSync: null, pending: 0, failed: 0, lastError: null, schemaReady: false, realtime: "off", realtimeError: null },
       };
     case "database_config":
-      return { mode: "local", supabaseUrl: "", supabaseKey: "", storeId: "", storeName: "", deviceId: "dev-device", deviceName: "Dev Device" };
+      return { mode: "local", supabaseUrl: "", supabaseKey: "", sheetsUrl: "", sheetsToken: "", firebaseProject: "", firebaseApiKey: "", firebaseEmail: "", firebasePassword: "", storeId: "", storeName: "", deviceId: "dev-device", deviceName: "Dev Device" };
     case "database_test":
       return { ok: true, schemaReady: true, message: "Mock: koneksi siap.", projectRef: "mock", storeId: a.input?.storeId ?? "" };
     case "database_sync_now":
