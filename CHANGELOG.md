@@ -3,6 +3,12 @@
 Semua perubahan penting pada **Rizki Motor POS** didokumentasikan di berkas ini.
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.10.1] - 2026-12-10
+
+### Diperbaiki
+
+- **Menulis event ke Firestore tidak lagi ditolak HTTP 400.** `Write.update.name` dulu berisi URL penuh (`https://firestore.googleapis.com/v1/...`), sehingga Firestore membalas `Document parent name ... lacks "/" at index ...`. Nama dokumen kini memakai bentuk resource `projects/{project}/databases/(default)/documents/stores/{toko}/events/{id}`, sedangkan URL penuh hanya dipakai untuk alamat permintaan.
+
 ## [0.10.0] - 2026-12-10
 
 ### Ditambahkan
