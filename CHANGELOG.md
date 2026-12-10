@@ -3,6 +3,12 @@
 Semua perubahan penting pada **Rizki Motor POS** didokumentasikan di berkas ini.
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.10.2] - 2026-12-10
+
+### Diperbaiki
+
+- **Mengambil event dari Firestore tidak lagi ditolak HTTP 400.** Endpoint `:runQuery` hanya menerima parent berupa dokumen, tetapi aplikasi menaruh koleksi di URL (`/stores/{toko}/events:runQuery`), sehingga Firestore membalas `Document parent name ... lacks "/" at index ...`. Permintaan kini dikirim ke `documents:runQuery` dengan `parent` berisi dokumen toko (`.../documents/stores/{toko}`) dan `collectionId: "events"` di `structuredQuery`. Tes koneksi dan pengambilan event memakai jalur yang sama.
+
 ## [0.10.1] - 2026-12-10
 
 ### Diperbaiki
