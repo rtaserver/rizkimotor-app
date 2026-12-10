@@ -131,10 +131,18 @@ jobs:
           SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
           (yes || true) | "$SDKMANAGER" --licenses > /dev/null
           "$SDKMANAGER" "platforms;android-37.0" "build-tools;${BUILD_TOOLS_VERSION}" "ndk;${NDK_VERSION}"
+          NDK="$SDK/ndk/${NDK_VERSION}"
+          NDK_BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           {
             echo "ANDROID_HOME=$SDK"
-            echo "NDK_HOME=$SDK/ndk/${NDK_VERSION}"
+            echo "NDK_HOME=$NDK"
+            echo "ANDROID_NDK_HOME=$NDK"
+            echo "ANDROID_NDK_ROOT=$NDK"
+            # ring dan cc-rs mencari nama alat berawalan triple di PATH; beri jalur eksplisit.
+            echo "CC_aarch64_linux_android=$NDK_BIN/aarch64-linux-android24-clang"
+            echo "AR_aarch64_linux_android=$NDK_BIN/llvm-ar"
           } >> "$GITHUB_ENV"
+          echo "$NDK_BIN" >> "$GITHUB_PATH"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
