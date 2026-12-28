@@ -92,6 +92,12 @@ export default function TransactionsPage() {
           <span className="badge badge-brand">{formatRupiah(total)}</span>
         </div>
       </header>
+      {rows.length >= 200 ? (
+        <p className="small muted" style={{ marginBottom: "0.6rem" }}>
+          Menampilkan 200 transaksi terbaru. Gunakan pencarian atau rentang tanggal untuk melihat
+          transaksi yang lebih lama.
+        </p>
+      ) : null}
 
       <div className="toolbar">
         <div className="search-box">

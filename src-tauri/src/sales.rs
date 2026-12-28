@@ -6,6 +6,14 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
+/// Batas masukan keranjang agar perkalian dan penjumlahan nominal tidak pernah
+/// meluap, sama dengan batas draft transaksi.
+const MAX_ITEMS: usize = 500;
+const MAX_QTY: i64 = 1_000_000;
+const MAX_PRICE: i64 = 1_000_000_000;
+const MAX_NAME_CHARS: usize = 160;
+const MAX_CODE_CHARS: usize = 80;
+
 pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS sales (
@@ -36,6 +44,8 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
             line_total INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_sales_created ON sales(created_at);
+        CREATE INDEX IF NOT EXISTS idx_sales_customer ON sales(customer_id);
+        CREATE INDEX IF NOT EXISTS idx_sales_cashier ON sales(cashier_id);
         CREATE INDEX IF NOT EXISTS idx_sale_items_sale ON sale_items(sale_id);
         CREATE TABLE IF NOT EXISTS sale_drafts (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -394,6 +404,9 @@ fn create_sale_with_device(
     if input.items.is_empty() {
         return Err("Keranjang masih kosong.".into());
     }
+    if input.items.len() > MAX_ITEMS {
+        return Err(format!("Keranjang maksimal berisi {MAX_ITEMS} baris item."));
+    }
     let method = input.method.trim().to_lowercase();
     if !matches!(
         method.as_str(),
@@ -429,6 +442,9 @@ fn create_sale_with_device(
     for line in &input.items {
         if line.qty <= 0 {
             return Err("Jumlah item harus lebih dari nol.".into());
+        }
+        if line.qty > MAX_QTY {
+            return Err("Jumlah item terlalu besar.".into());
         }
         match line.product_id {
             Some(product_id) => {
@@ -468,6 +484,9 @@ fn create_sale_with_device(
                         }
                     ));
                 }
+                if price <= 0 {
+                    return Err(format!("Harga jual {name} belum diisi."));
+                }
                 if reseller >= 0 && price == reseller && price != normal {
                     used_reseller = true;
                 }
@@ -477,7 +496,9 @@ fn create_sale_with_device(
                 if stock < line.qty {
                     return Err(format!("Stok {name} tidak cukup (tersisa {stock})."));
                 }
-                let line_total = price * line.qty;
+                let line_total = price
+                    .checked_mul(line.qty)
+                    .ok_or_else(|| "Total item terlalu besar.".to_string())?;
                 pending.push(PendingItem {
                     product_id,
                     code,
@@ -492,12 +513,23 @@ fn create_sale_with_device(
                 if name.is_empty() {
                     return Err("Nama item manual wajib diisi.".into());
                 }
+                if name.chars().count() > MAX_NAME_CHARS {
+                    return Err("Nama item terlalu panjang.".into());
+                }
                 let price = line.price.unwrap_or(0);
                 if price <= 0 {
                     return Err("Harga item manual harus lebih dari nol.".into());
                 }
+                if price > MAX_PRICE {
+                    return Err("Harga item manual terlalu besar.".into());
+                }
                 let code = line.code.clone().unwrap_or_default().trim().to_string();
-                let line_total = price * line.qty;
+                if code.chars().count() > MAX_CODE_CHARS {
+                    return Err("Kode item terlalu panjang.".into());
+                }
+                let line_total = price
+                    .checked_mul(line.qty)
+                    .ok_or_else(|| "Total item terlalu besar.".to_string())?;
                 pending.push(PendingItem {
                     product_id: 0,
                     code: if code.is_empty() { "-".into() } else { code },
@@ -510,7 +542,10 @@ fn create_sale_with_device(
         }
     }
 
-    let subtotal: i64 = pending.iter().map(|item| item.line_total).sum();
+    let subtotal = pending.iter().try_fold(0i64, |sum, item| {
+        sum.checked_add(item.line_total)
+            .ok_or_else(|| "Total transaksi terlalu besar.".to_string())
+    })?;
     if input.discount > subtotal {
         return Err("Diskon melebihi subtotal.".into());
     }
@@ -523,12 +558,17 @@ fn create_sale_with_device(
     if method != "utang" && paid < total {
         return Err("Uang yang dibayarkan kurang dari total.".into());
     }
+    if method == "utang" && total - paid <= 0 {
+        return Err("Sisa tagihan utang harus lebih dari nol. Gunakan metode pembayaran lain bila transaksi sudah lunas.".into());
+    }
     let change = if method == "utang" { 0 } else { paid - total };
 
     let (day, start): (String, i64) = tx
         .query_row(
             "SELECT strftime('%Y%m%d', 'now', 'localtime'), COUNT(*) + 1
-             FROM sales WHERE date(created_at) = date('now', 'localtime')",
+             FROM sales
+             WHERE created_at >= date('now', 'localtime')
+               AND created_at < date('now', 'localtime', '+1 day')",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -669,12 +709,14 @@ fn list_sales_rows(
         args.push(pattern);
     }
     if let Some(from) = from.filter(|s| !s.trim().is_empty()) {
-        sql.push_str(" AND date(s.created_at) >= date(?)");
-        args.push(from.trim().to_string());
+        // Perbandingan rentang mengharapkan teks tanggal baku agar bisa memakai
+        // indeks created_at.
+        sql.push_str(" AND s.created_at >= ?");
+        args.push(crate::reports::clean_date(from)?);
     }
     if let Some(to) = to.filter(|s| !s.trim().is_empty()) {
-        sql.push_str(" AND date(s.created_at) <= date(?)");
-        args.push(to.trim().to_string());
+        sql.push_str(" AND s.created_at < date(?, '+1 day')");
+        args.push(crate::reports::clean_date(to)?);
     }
     sql.push_str(&format!(" ORDER BY s.id DESC LIMIT {limit}"));
 
@@ -695,13 +737,7 @@ pub fn checkout(state: State<AppState>, input: CheckoutInput) -> Result<Sale, St
     let device_code = state
         .database
         .lock()
-        .map(|cfg| {
-            if cfg.store_id.is_empty() {
-                String::new()
-            } else {
-                cfg.device_code.clone()
-            }
-        })
+        .map(|cfg| cfg.document_suffix().to_string())
         .unwrap_or_default();
     let mut conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     create_sale_with_device(&mut conn, &user, input, &device_code)
@@ -766,7 +802,8 @@ pub fn today_summary(state: State<AppState>) -> Result<TodaySummary, String> {
     conn.query_row(
         &format!(
             "SELECT COUNT(*), COALESCE(SUM(total), 0) FROM sales
-             WHERE date(created_at) = date('now', 'localtime'){filter}"
+             WHERE created_at >= date('now', 'localtime')
+               AND created_at < date('now', 'localtime', '+1 day'){filter}"
         ),
         [],
         |r| {
@@ -783,11 +820,15 @@ pub fn today_summary(state: State<AppState>) -> Result<TodaySummary, String> {
 pub fn dashboard_stats(state: State<AppState>) -> Result<DashboardStats, String> {
     let user = require_role(&state, MANAGERS)?;
     let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    load_dashboard_stats(&conn, &user)
+}
 
+fn load_dashboard_stats(conn: &Connection, user: &AuthUser) -> Result<DashboardStats, String> {
     let (today_revenue, today_count): (i64, i64) = conn
         .query_row(
             "SELECT COALESCE(SUM(total), 0), COUNT(*) FROM sales
-             WHERE date(created_at) = date('now', 'localtime')",
+             WHERE created_at >= date('now', 'localtime')
+               AND created_at < date('now', 'localtime', '+1 day')",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -795,7 +836,8 @@ pub fn dashboard_stats(state: State<AppState>) -> Result<DashboardStats, String>
     let (month_revenue, month_count): (i64, i64) = conn
         .query_row(
             "SELECT COALESCE(SUM(total), 0), COUNT(*) FROM sales
-             WHERE strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now', 'localtime')",
+             WHERE created_at >= date('now', 'localtime', 'start of month')
+               AND created_at < date('now', 'localtime', 'start of month', '+1 month')",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -862,24 +904,24 @@ pub fn dashboard_stats(state: State<AppState>) -> Result<DashboardStats, String>
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|e| e.to_string())?;
 
-    let recent = list_sales_rows(&conn, &user, None, None, None, 6)?;
+    let recent = list_sales_rows(conn, user, None, None, None, 6)?;
 
     let mut daily = Vec::new();
     for offset in (0..7).rev() {
+        let shift = format!("-{offset} days");
         let (revenue, count): (i64, i64) = conn
             .query_row(
                 "SELECT COALESCE(SUM(total), 0), COUNT(*) FROM sales
-                 WHERE date(created_at) = date('now', 'localtime', ?1)",
-                params![format!("-{offset} days")],
+                 WHERE created_at >= date('now', 'localtime', ?1)
+                   AND created_at < date('now', 'localtime', ?1, '+1 day')",
+                params![shift],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .map_err(|e| e.to_string())?;
         let date: String = conn
-            .query_row(
-                "SELECT date('now', 'localtime', ?1)",
-                params![format!("-{offset} days")],
-                |r| r.get(0),
-            )
+            .query_row("SELECT date('now', 'localtime', ?1)", params![shift], |r| {
+                r.get(0)
+            })
             .map_err(|e| e.to_string())?;
         daily.push(DailyPoint {
             date,
@@ -1342,6 +1384,88 @@ mod tests {
     }
 
     #[test]
+    fn dashboard_counts_only_rows_inside_the_expected_day() {
+        let conn = test_conn();
+        conn.execute_batch(
+            "INSERT INTO sales (invoice, cashier_id, cashier_name, subtotal, total, paid, change, method, payment_method, created_at) VALUES
+                ('INV-TODAY', 1, 'Budi', 2000, 2000, 2000, 0, 'tunai', 'tunai', datetime('now', 'localtime')),
+                ('INV-YESTERDAY', 1, 'Budi', 1000, 1000, 1000, 0, 'tunai', 'tunai', datetime('now', 'localtime', '-1 day')),
+                ('INV-OLD', 1, 'Budi', 100, 100, 100, 0, 'tunai', 'tunai', '2020-01-01 10:00:00');
+             INSERT INTO sale_items (sale_id, product_id, code, name, price, qty, line_total) VALUES
+                (1, 1, 'KR-01', 'Kampas Rem', 1000, 2, 2000);",
+        )
+        .unwrap();
+
+        let admin = AuthUser {
+            id: 9,
+            username: "admin".into(),
+            name: "Admin".into(),
+            role: Role::Admin,
+            active: true,
+            avatar: None,
+            modules: crate::auth::modules_for(Role::Admin),
+        };
+        let stats = load_dashboard_stats(&conn, &admin).unwrap();
+        let today: String = conn
+            .query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))
+            .unwrap();
+        let yesterday: String = conn
+            .query_row("SELECT date('now', 'localtime', '-1 day')", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+
+        assert_eq!(stats.daily.len(), 7);
+        assert_eq!(stats.daily[6].date, today);
+        assert_eq!(stats.daily[6].revenue, 2000);
+        assert_eq!(stats.daily[6].count, 1);
+        assert_eq!(stats.today_revenue, 2000);
+        assert_eq!(stats.today_count, 1);
+        assert_eq!(stats.daily[5].date, yesterday);
+        assert_eq!(stats.daily[5].revenue, 1000);
+        assert_eq!(stats.daily[5].count, 1);
+        assert_eq!(stats.total_transactions, 3);
+        assert_eq!(stats.total_revenue, 3100);
+        assert_eq!(stats.recent.len(), 3);
+        assert_eq!(stats.top_products[0].name, "Kampas Rem");
+        assert_eq!(stats.top_products[0].qty, 2);
+    }
+
+    #[test]
+    fn debt_requires_a_remaining_amount() {
+        let mut conn = test_conn();
+        let err = create_sale(
+            &mut conn,
+            &user(),
+            input(vec![line(1, 1, None)], 0, 35_000, "utang", Some(1)),
+        )
+        .err()
+        .unwrap();
+        assert!(
+            err.contains("Sisa tagihan utang harus lebih dari nol"),
+            "pesan: {err}"
+        );
+        let sales: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sales", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(sales, 0);
+
+        // Uang muka yang lebih besar dari total dijepit ke total, lalu ditolak
+        // karena tidak menyisakan utang.
+        let err = create_sale(
+            &mut conn,
+            &user(),
+            input(vec![line(1, 1, None)], 0, 40_000, "utang", Some(1)),
+        )
+        .err()
+        .unwrap();
+        assert!(
+            err.contains("Sisa tagihan utang harus lebih dari nol"),
+            "pesan: {err}"
+        );
+    }
+
+    #[test]
     fn manual_debt_creates_invoice_without_stock_change() {
         let mut conn = test_conn();
         let sale = create_sale(
@@ -1592,5 +1716,129 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM sales", [], |r| r.get(0))
             .unwrap();
         assert_eq!(sales, 0);
+    }
+
+    #[test]
+    fn list_sales_filters_by_local_date_range() {
+        let conn = test_conn();
+        conn.execute_batch(
+            "INSERT INTO sales (invoice, cashier_id, cashier_name, subtotal, total, paid, change, method, payment_method, created_at) VALUES
+                ('INV-1', 1, 'Budi', 1000, 1000, 1000, 0, 'tunai', 'tunai', '2026-01-01 00:00:00'),
+                ('INV-2', 1, 'Budi', 2000, 2000, 2000, 0, 'tunai', 'tunai', '2026-01-02 23:59:59'),
+                ('INV-3', 1, 'Budi', 3000, 3000, 3000, 0, 'tunai', 'tunai', '2026-01-03 00:00:00');",
+        )
+        .unwrap();
+
+        let rows = list_sales_rows(
+            &conn,
+            &user(),
+            None,
+            Some("2026-01-01"),
+            Some("2026-01-02"),
+            200,
+        )
+        .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|row| row.invoice.as_str())
+                .collect::<Vec<_>>(),
+            vec!["INV-2", "INV-1"]
+        );
+
+        let single = list_sales_rows(
+            &conn,
+            &user(),
+            None,
+            Some("2026-01-02"),
+            Some("2026-01-02"),
+            200,
+        )
+        .unwrap();
+        assert_eq!(single.len(), 1);
+        assert_eq!(single[0].invoice, "INV-2");
+
+        // Tanggal tidak baku ditolak, bukan diam-diam mengembalikan semua baris.
+        assert!(list_sales_rows(&conn, &user(), None, Some("2026-1-1"), None, 200).is_err());
+    }
+
+    #[test]
+    fn checkout_rejects_unpriced_product_and_invalid_manual_items() {
+        let mut conn = test_conn();
+        conn.execute(
+            "INSERT INTO products (code, name, sell_price, reseller_price, cost_price, stock, min_stock, active)
+             VALUES ('GRATIS-01', 'Belum Berharga', 0, NULL, 1000, 5, 1, 1)",
+            [],
+        )
+        .unwrap();
+
+        let err = create_sale(
+            &mut conn,
+            &user(),
+            input(vec![line(4, 1, None)], 0, 0, "tunai", None),
+        )
+        .err()
+        .unwrap();
+        assert!(
+            err.contains("Harga jual Belum Berharga belum diisi"),
+            "pesan: {err}"
+        );
+
+        let too_many = create_sale(
+            &mut conn,
+            &user(),
+            input(vec![manual("Jasa", 10_000, 1_000_001)], 0, 0, "tunai", None),
+        )
+        .err()
+        .unwrap();
+        assert!(
+            too_many.contains("Jumlah item terlalu besar"),
+            "pesan: {too_many}"
+        );
+
+        let too_expensive = create_sale(
+            &mut conn,
+            &user(),
+            input(vec![manual("Jasa", 1_000_000_001, 1)], 0, 0, "tunai", None),
+        )
+        .err()
+        .unwrap();
+        assert!(
+            too_expensive.contains("Harga item manual terlalu besar"),
+            "pesan: {too_expensive}"
+        );
+
+        let long_name = "x".repeat(161);
+        let long = create_sale(
+            &mut conn,
+            &user(),
+            input(vec![manual(&long_name, 10_000, 1)], 0, 0, "tunai", None),
+        )
+        .err()
+        .unwrap();
+        assert!(long.contains("Nama item terlalu panjang"), "pesan: {long}");
+
+        let sales: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sales", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(sales, 0);
+    }
+
+    #[test]
+    fn checkout_reports_total_that_cannot_be_calculated() {
+        let mut conn = test_conn();
+        conn.execute(
+            "INSERT INTO products (code, name, sell_price, cost_price, stock, min_stock, active)
+             VALUES ('BIG-01', 'Harga Besar', 9000000000000000000, 0, 5, 1, 1)",
+            [],
+        )
+        .unwrap();
+        let err = create_sale(
+            &mut conn,
+            &user(),
+            input(vec![line(4, 2, None)], 0, 0, "tunai", None),
+        )
+        .err()
+        .unwrap();
+        assert!(err.contains("Total item terlalu besar"), "pesan: {err}");
     }
 }

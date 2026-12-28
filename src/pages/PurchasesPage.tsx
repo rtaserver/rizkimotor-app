@@ -479,6 +479,10 @@ export default function PurchasesPage() {
       if (editing?.id === receiving.id) {
         setEditing(updated);
       }
+      // Stok produk sudah berubah di backend; muat ulang agar daftar barang
+      // dan penanda stok menipis/habis di halaman ini langsung sesuai.
+      const productRows = await productsApi.listProducts("").catch(() => null);
+      if (productRows) setProducts(productRows.filter((product) => product.active));
       await refreshOrders();
       toast("success", `Barang dari ${updated.number} sudah masuk stok.`);
       setReceiving(null);

@@ -30,6 +30,7 @@ Guide menjawab satu tugas dan tidak diperlukan untuk memahami aplikasi.
 
 - [Rilis](guides/rilis.md) — membuat versi, memasang APK, dan pembaruan otomatis.
 - [Pengujian](guides/pengujian.md) — menjalankan pemeriksaan yang sama dengan CI.
+- [Hasil audit](guides/audit.md) — temuan audit menyeluruh 28 Desember 2026, perbaikan, dan hasil pengujian.
 
 ## Struktur repositori
 

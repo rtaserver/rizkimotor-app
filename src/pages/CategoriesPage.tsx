@@ -39,7 +39,9 @@ export default function CategoriesPage() {
     (parentIdValue: number) => rows.filter((row) => row.parentId === parentIdValue),
     [rows],
   );
-  const totalProducts = rows.reduce((sum, row) => sum + row.productCount, 0);
+  // productCount kategori induk sudah mencakup produk sub-kategorinya, jadi
+  // total hanya menjumlahkan kategori induk agar tidak terhitung dua kali.
+  const totalProducts = parents.reduce((sum, row) => sum + row.productCount, 0);
 
   const openCreate = (parent: CategoryRow | null = null) => {
     setEditing(null);
@@ -137,7 +139,7 @@ export default function CategoriesPage() {
                     <div>
                       <h3>{parent.name}</h3>
                       <p className="small muted">
-                  {parent.productCount + children.reduce((sum, child) => sum + child.productCount, 0)} produk
+                  {parent.productCount} produk
                 </p>
                     </div>
                   </div>
@@ -221,7 +223,7 @@ export default function CategoriesPage() {
       <ConfirmDialog
         open={deleting !== null}
         title="Hapus kategori?"
-        description={deleting ? `${deleting.name} akan dihapus. Sub-kategori dan produk di dalamnya harus dipindahkan terlebih dahulu.` : ""}
+        description={deleting ? `${deleting.name} akan dihapus. Sub-kategori harus dihapus terlebih dahulu; produk di dalamnya menjadi tanpa kategori.` : ""}
         confirmLabel="Hapus kategori"
         busy={deleteBusy}
         onConfirm={remove}

@@ -63,6 +63,10 @@ export function addProduct(
     return { kind: "ignored" };
   }
   const price = reseller ? (product.resellerPrice as number) : product.sellPrice;
+  // Produk yang baru dicatat dari daftar belanja bisa belum punya harga jual.
+  if (price <= 0) {
+    return { kind: "rejected", message: `Harga ${product.name} belum diisi.` };
+  }
   const key = `p-${product.id}`;
   const existing = cart.find((entry) => entry.key === key);
 

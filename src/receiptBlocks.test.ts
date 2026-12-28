@@ -83,7 +83,7 @@ describe("saleReceiptBlocks", () => {
     expect(row(rows, "Subtotal").value).toBe(formatRupiah(40000));
     expect(row(rows, "Diskon").value).toBe(`-${formatRupiah(5000)}`);
     expect(row(rows, "TOTAL")).toMatchObject({ value: formatRupiah(35000), total: true });
-    expect(row(rows, "Bayar (tunai)").value).toBe(formatRupiah(30000));
+    expect(row(rows, "Bayar (Tunai)").value).toBe(formatRupiah(30000));
     expect(row(rows, "Sisa utang").value).toBe(formatRupiah(5000));
 
     const items = blocks.find((block) => block.kind === "items");

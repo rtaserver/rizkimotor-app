@@ -1,6 +1,6 @@
 import { DEBT_STATUS_LABEL, type Debt } from "./debts";
 import { formatRupiah } from "./products";
-import type { Sale } from "./sales";
+import { PAYMENT_LABEL, type Sale } from "./sales";
 import type { Settings } from "./settings";
 import { formatDate, formatDateTime } from "./ui";
 
@@ -73,7 +73,7 @@ export function saleReceiptBlocks(sale: Sale, settings: Settings | null): Receip
   if (sale.discount > 0) totals.push({ label: "Diskon", value: `-${formatRupiah(sale.discount)}` });
   totals.push(
     { label: "TOTAL", value: formatRupiah(sale.total), total: true },
-    { label: `Bayar (${sale.method})`, value: formatRupiah(sale.paid) },
+    { label: `Bayar (${PAYMENT_LABEL[sale.method] ?? sale.method})`, value: formatRupiah(sale.paid) },
     { label: "Kembali", value: formatRupiah(sale.change) },
   );
   if (sale.paid < sale.total) {

@@ -1,7 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
-import { ToastProvider } from "./ui";
+import { ErrorBoundary, ToastProvider } from "./ui";
 import { UpdateProvider } from "./UpdateProvider";
 import GlobalUpdateDialog from "./UpdateDialog";
 
@@ -14,7 +14,9 @@ const bootstrap = async () => {
     <React.StrictMode>
       <ToastProvider>
         <UpdateProvider>
-          <App />
+          <ErrorBoundary>
+            <App />
+          </ErrorBoundary>
           <GlobalUpdateDialog />
         </UpdateProvider>
       </ToastProvider>

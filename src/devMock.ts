@@ -165,6 +165,23 @@ let saleDrafts: any[] = [];
 let backups: any[] = [];
 let nextDraftId = 1;
 let nextId = 100;
+let nextMovementId = 10;
+let stockMovements: any[] = [
+  { id: 2, productId: 1, change: -2, stockAfter: 24, note: "Penjualan INV-20261202-0004", userName: "Rizki", createdAt: "2026-12-02 14:12:00" },
+  { id: 1, productId: 1, change: 10, stockAfter: 26, note: "Stok awal", userName: "Rizki", createdAt: "2026-11-20 09:00:00" },
+];
+
+const recordMovement = (productId: number, change: number, stockAfter: number, note: string) => {
+  stockMovements.unshift({
+    id: nextMovementId++,
+    productId,
+    change,
+    stockAfter,
+    note,
+    userName: "Rizki",
+    createdAt: "2026-12-02 15:00:00",
+  });
+};
 
 const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => {
   const a = args ?? {};
@@ -254,6 +271,7 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
         stock: a.input.stock, minStock: a.input.minStock ?? 0, active: true,
       };
       products.unshift(created);
+      if (created.stock > 0) recordMovement(created.id, created.stock, created.stock, "Stok awal");
       return created;
     }
     case "update_product": {
@@ -276,14 +294,14 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
     }
     case "adjust_stock": {
       const product = products.find((item) => item.id === a.id);
-      if (product) product.stock += Number(a.delta);
+      if (product) {
+        product.stock += Number(a.delta);
+        recordMovement(product.id, Number(a.delta), product.stock, String(a.note ?? ""));
+      }
       return product;
     }
     case "list_stock_movements":
-      return [
-        { id: 2, productId: a.productId, delta: -2, note: "Penjualan INV-20261202-0004", userName: "Rizki", createdAt: "2026-12-02 14:12:00" },
-        { id: 1, productId: a.productId, delta: 10, note: "Stok awal", userName: "Rizki", createdAt: "2026-11-20 09:00:00" },
-      ];
+      return stockMovements.filter((movement) => movement.productId === a.productId);
 
     case "list_purchase_orders": {
       const q = String(a.search ?? "").toLowerCase();
@@ -391,7 +409,10 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
       if (order.status === "RECEIVED") throw new Error("Daftar belanja ini sudah diterima.");
       for (const line of order.items) {
         const product = products.find((item) => item.id === line.productId);
-        if (product) product.stock += line.qty;
+        if (product) {
+          product.stock += line.qty;
+          recordMovement(product.id, line.qty, product.stock, `Barang datang dari pesanan ${order.number}`);
+        }
       }
       order.status = "RECEIVED";
       order.receivedAt = "2026-12-03 13:30:00";
@@ -408,7 +429,15 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
 
     case "list_categories": return categories;
     case "list_categories_with_counts":
-      return categories.map((item) => ({ ...item, productCount: products.filter((product) => product.categoryId === item.id).length }));
+      // Sama seperti backend: kategori induk ikut menghitung produk sub-kategorinya.
+      return categories.map((item) => ({
+        ...item,
+        productCount: products.filter(
+          (product) =>
+            product.categoryId === item.id ||
+            categories.some((child) => child.parentId === item.id && child.id === product.categoryId),
+        ).length,
+      }));
     case "create_category": {
       const created = { id: nextId++, name: a.name, parentId: a.parentId ?? null };
       categories.push(created);
@@ -479,31 +508,35 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
     }
     case "checkout": {
       const input = a.input;
-      const items = input.items.map((line: any) => ({
-        productId: line.productId ?? 0,
-        code: line.code ?? "MANUAL",
-        name: line.name ?? "",
-        price: line.price ?? 0,
-        qty: line.qty,
-        lineTotal: (line.price ?? 0) * line.qty,
-      }));
+      const items = input.items.map((line: any) => {
+        const product = line.productId ? products.find((item) => item.id === line.productId) : null;
+        return {
+          productId: line.productId ?? 0,
+          code: product?.code ?? line.code ?? "MANUAL",
+          name: product?.name ?? line.name ?? "",
+          price: line.price ?? 0,
+          qty: line.qty,
+          lineTotal: (line.price ?? 0) * line.qty,
+        };
+      });
       const subtotal = items.reduce((sum: number, item: any) => sum + item.lineTotal, 0);
       const discount = Number(input.discount ?? 0);
       const total = subtotal - discount;
-      const paid = Number(input.paid ?? 0);
+      const paid = Math.min(Number(input.paid ?? 0), total);
       const customer = customers.find((item) => item.id === input.customerId);
       const createdAt = "2026-12-02 15:00:00";
       const invoice = `INV-20261202-${String(nextId++).slice(-4).padStart(4, "0")}`;
       const sale = {
         id: nextId++, invoice, cashierName: "Rizki",
         customerId: input.customerId ?? null, customerName: customer?.name ?? null, customerPhone: customer?.phone ?? null,
-        subtotal, discount, total, paid, change: Math.max(0, paid - total),
+        subtotal, discount, total, paid, change: input.method === "utang" ? 0 : Math.max(0, paid - total),
         method: input.method, priceType: "normal", note: input.note ?? "", createdAt, items,
       };
       saleDetails[sale.id] = sale;
       sales.unshift({
         id: sale.id, invoice, cashierName: sale.cashierName, customerName: sale.customerName,
-        total, method: sale.method, priceType: "normal", createdAt, itemCount: items.length,
+        total, method: sale.method, priceType: "normal", createdAt,
+        itemCount: items.reduce((sum: number, item: any) => sum + item.qty, 0),
       });
       stats.todayRevenue += total;
       stats.todayCount += 1;
@@ -511,14 +544,17 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
       for (const line of input.items) {
         if (line.productId) {
           const product = products.find((item) => item.id === line.productId);
-          if (product) product.stock = Math.max(0, product.stock - line.qty);
+          if (product) {
+            product.stock = Math.max(0, product.stock - line.qty);
+            recordMovement(product.id, -line.qty, product.stock, `Penjualan ${invoice}`);
+          }
         }
       }
-      if (input.method === "utang") {
+      if (input.method === "utang" && total - paid > 0) {
         debts.unshift({
           id: nextId++, transactionId: sale.id, invoice, customerId: customer?.id ?? null,
           customerName: customer?.name ?? "Tanpa nama", customerPhone: customer?.phone ?? "",
-          amount: total, paid, status: paid > 0 ? "PARTIAL" : "UNPAID", dueDate: null, createdAt,
+          amount: total - paid, paid: 0, status: "UNPAID", dueDate: null, createdAt,
           transactionTotal: total, transactionPaid: paid, items,
         });
       }
@@ -577,7 +613,10 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
         .sort((left, right) => right.id - left.id);
       const details = rows.map((sale) => saleDetails[sale.id]).filter(Boolean);
       const revenue = rows.reduce((sum, sale) => sum + sale.total, 0);
-      const items = rows.reduce((sum, sale) => sum + sale.itemCount, 0);
+      const items = details.reduce(
+        (sum, detail) => sum + detail.items.reduce((qtySum: number, item: any) => qtySum + item.qty, 0),
+        0,
+      );
       const discount = details.reduce((sum, detail) => sum + (detail.discount ?? 0), 0);
       const byMethod = new Map<string, { count: number; total: number }>();
       for (const sale of rows) {

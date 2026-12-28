@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { modulesFor, ROLE_LABEL, type AuthUser, type ModuleKey } from "../auth";
 import { ICONS, IconLogout, IconMenu, IconX } from "../icons";
 import logo from "../assets/logo.png";
-import { ThemeToggle } from "../ui";
+import { ErrorBoundary, ThemeToggle, useBackButton } from "../ui";
 import DashboardHome from "./DashboardHome";
 import KasirPage from "./KasirPage";
 import ProductsPage from "./ProductsPage";
@@ -46,6 +46,7 @@ export default function Dashboard({ user, onLogout, onUserChange }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const navRef = useRef<HTMLElement | null>(null);
+  useBackButton(menuOpen, () => setMenuOpen(false));
 
   useEffect(() => {
     if (!modules.some((module) => module.key === active)) {
@@ -116,7 +117,7 @@ export default function Dashboard({ user, onLogout, onUserChange }: Props) {
       case "utang":
         return <DebtsPage />;
       case "pengguna":
-        return <UsersPage currentUserId={user.id} />;
+        return <UsersPage currentUserId={user.id} onUserChange={onUserChange} />;
       case "pengaturan":
         return <SettingsPage user={user} />;
       default:
@@ -221,7 +222,9 @@ export default function Dashboard({ user, onLogout, onUserChange }: Props) {
           {user.avatar ? <img src={user.avatar} alt="" /> : initials || "RM"}
         </div>
         </div>
-        <main className="page-scroll" id="konten-utama">{page}</main>
+        <main className="page-scroll" id="konten-utama">
+          <ErrorBoundary key={active}>{page}</ErrorBoundary>
+        </main>
       </div>
       <ProfileDialog
         open={profileOpen}

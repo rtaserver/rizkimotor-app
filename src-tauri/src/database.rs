@@ -70,6 +70,17 @@ impl DatabaseConfig {
         self.mode == "firestore"
     }
 
+    /// Akhiran kode perangkat untuk nomor dokumen otomatis (invoice, kode
+    /// produk, nomor pesanan). Kosong bila toko belum tersambung, sehingga
+    /// mode lokal tetap memakai nomor tanpa kode perangkat.
+    pub fn document_suffix(&self) -> &str {
+        if self.store_id.is_empty() {
+            ""
+        } else {
+            &self.device_code
+        }
+    }
+
     pub fn blank() -> Self {
         Self {
             mode: default_mode(),
@@ -1011,7 +1022,7 @@ fn probe(url: &str, key: &str, store_id: &str, allow_empty: bool) -> DatabaseTes
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn database_test(
     state: State<AppState>,
     input: DatabaseTestInput,
@@ -1135,7 +1146,7 @@ fn resolve_online_store(
     Ok((next_store, !requested_store.is_empty()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn database_save(
     state: State<AppState>,
     input: DatabaseSaveInput,
@@ -1305,7 +1316,7 @@ pub fn database_config(state: State<AppState>) -> Result<DatabaseConfigView, Str
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn database_retry_failed(state: State<AppState>) -> Result<DatabaseStatus, String> {
     is_setup_or_owner(&state)?;
     let cfg = state
@@ -1326,7 +1337,7 @@ pub fn database_retry_failed(state: State<AppState>) -> Result<DatabaseStatus, S
     status_from(&state)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn database_sync_now(state: State<AppState>) -> Result<DatabaseStatus, String> {
     is_setup_or_owner(&state)?;
     let cfg = state
@@ -1434,6 +1445,15 @@ mod tests {
             rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE),
             None,
         )
+    }
+
+    #[test]
+    fn document_suffix_only_applies_when_store_is_online() {
+        let mut cfg = DatabaseConfig::blank();
+        cfg.device_code = "007".into();
+        assert_eq!(cfg.document_suffix(), "");
+        cfg.store_id = "11111111-1111-4111-8111-111111111111".into();
+        assert_eq!(cfg.document_suffix(), "007");
     }
 
     #[test]

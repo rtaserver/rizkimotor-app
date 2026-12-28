@@ -111,6 +111,15 @@ describe("addProduct", () => {
     );
   });
 
+  it("refuses a product whose selling price is not filled yet", () => {
+    expect(rejected(addProduct([], product({ sellPrice: 0 }), false))).toBe(
+      "Harga Kampas rem belum diisi.",
+    );
+    expect(
+      rejected(addProduct([], product({ sellPrice: 30_000, resellerPrice: 0 }), true)),
+    ).toBe("Harga Kampas rem belum diisi.");
+  });
+
   it("increments an existing line", () => {
     const cart = changed(addProduct([entry({ qty: 2 })], product(), false));
     expect(cart[0].qty).toBe(3);

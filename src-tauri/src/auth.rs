@@ -246,10 +246,7 @@ fn verify_password(password: &str, hash: &str) -> bool {
     }
 }
 
-fn validate_input(name: &str, username: &str, password: &str) -> Result<(), String> {
-    if name.trim().is_empty() {
-        return Err("Nama wajib diisi.".into());
-    }
+fn validate_username(username: &str) -> Result<(), String> {
     let username_ok = (3..=32).contains(&username.len())
         && username
             .chars()
@@ -257,9 +254,22 @@ fn validate_input(name: &str, username: &str, password: &str) -> Result<(), Stri
     if !username_ok {
         return Err("Username 3-32 karakter, hanya huruf, angka, titik, atau underscore.".into());
     }
+    Ok(())
+}
+
+fn validate_password(password: &str) -> Result<(), String> {
     if password.chars().count() < 6 {
         return Err("Password minimal 6 karakter.".into());
     }
+    Ok(())
+}
+
+fn validate_input(name: &str, username: &str, password: &str) -> Result<(), String> {
+    if name.trim().is_empty() {
+        return Err("Nama wajib diisi.".into());
+    }
+    validate_username(username)?;
+    validate_password(password)?;
     Ok(())
 }
 
@@ -443,8 +453,21 @@ fn remember_login(state: &State<AppState>, user: &AuthUser) -> Result<(), String
         params![token, user.id],
     )
     .map_err(|e| e.to_string())?;
-    std::fs::write(&state.token_file, &token).map_err(|e| e.to_string())?;
+    write_token_file(&state.token_file, &token)?;
     *state.token.lock().map_err(|_| "Sesi tidak tersedia.")? = Some(token);
+    Ok(())
+}
+
+/// Token sesi ditulis ke folder data dan dibatasi hanya untuk pemiliknya di
+/// Unix, sama seperti `database.json`.
+fn write_token_file(path: &std::path::Path, token: &str) -> Result<(), String> {
+    std::fs::write(path, token).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -466,7 +489,7 @@ fn forget_login(state: &State<AppState>) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn setup_owner(
     state: State<AppState>,
     name: String,
@@ -510,7 +533,7 @@ pub fn setup_owner(
     Ok(user)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn login(
     state: State<AppState>,
     username: String,
@@ -605,7 +628,7 @@ pub fn list_users(state: State<AppState>) -> Result<Vec<AuthUser>, String> {
     Ok(users)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_user(state: State<AppState>, input: NewUser) -> Result<AuthUser, String> {
     require_owner(&state)?;
     if input.role == Role::Owner {
@@ -658,6 +681,7 @@ fn update_user_row(conn: &Connection, id: i64, input: &UpdateUser) -> Result<Aut
     if name.is_empty() || username.is_empty() {
         return Err("Nama dan username wajib diisi.".into());
     }
+    validate_username(username)?;
     if current == "owner" && input.role != Role::Owner {
         return Err("Peran akun Owner tidak dapat diubah.".into());
     }
@@ -665,8 +689,8 @@ fn update_user_row(conn: &Connection, id: i64, input: &UpdateUser) -> Result<Aut
         return Err("Akun Owner tidak dapat dibuat dari menu ini.".into());
     }
     let replace_password = !input.password.trim().is_empty();
-    if replace_password && input.password.chars().count() < 6 {
-        return Err("Password minimal 6 karakter.".into());
+    if replace_password {
+        validate_password(&input.password)?;
     }
     let result = if replace_password {
         let hash = hash_password(&input.password)?;
@@ -695,17 +719,25 @@ fn update_user_row(conn: &Connection, id: i64, input: &UpdateUser) -> Result<Aut
     .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_user(state: State<AppState>, id: i64, input: UpdateUser) -> Result<AuthUser, String> {
     let me = require_owner(&state)?;
-    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-    if me.id == id && input.role != Role::Owner {
-        return Err("Peran akun Anda sendiri tidak dapat diubah.".into());
+    let updated = {
+        let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+        if me.id == id && input.role != Role::Owner {
+            return Err("Peran akun Anda sendiri tidak dapat diubah.".into());
+        }
+        update_user_row(&conn, id, &input)?
+    };
+    // Owner yang mengubah akunnya sendiri harus langsung melihat data baru
+    // di sesi berjalan, bukan menunggu login ulang.
+    if me.id == id {
+        *state.session.lock().map_err(|_| "Sesi tidak tersedia.")? = Some(updated.clone());
     }
-    update_user_row(&conn, id, &input)
+    Ok(updated)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn change_my_password(
     state: State<AppState>,
     old_password: String,
@@ -801,6 +833,38 @@ mod tests {
         assert!(validate_input("A", "user name", "rahasia").is_err());
         assert!(validate_input("A", "user1", "12345").is_err());
         assert!(validate_input("A", "user.1_x", "123456").is_ok());
+    }
+
+    #[test]
+    fn updating_user_uses_the_same_username_rules_as_creation() {
+        let conn = test_db();
+        let user = insert_user(&conn, &new_user("kasir1", Role::Pegawai)).unwrap();
+        let update = |username: &str| UpdateUser {
+            name: "Kasir".into(),
+            username: username.into(),
+            role: Role::Pegawai,
+            password: String::new(),
+        };
+        let err = update_user_row(&conn, user.id, &update("ab")).unwrap_err();
+        assert!(err.contains("Username 3-32 karakter"), "pesan: {err}");
+        let err = update_user_row(&conn, user.id, &update("nama ada spasi")).unwrap_err();
+        assert!(err.contains("Username 3-32 karakter"), "pesan: {err}");
+        let updated = update_user_row(&conn, user.id, &update("kasir.baru")).unwrap();
+        assert_eq!(updated.username, "kasir.baru");
+    }
+
+    #[test]
+    fn token_file_is_private_on_unix() {
+        let path = std::env::temp_dir().join(format!("rizkimotor-token-{}", uuid::Uuid::new_v4()));
+        write_token_file(&path, "token-uji").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "token-uji");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

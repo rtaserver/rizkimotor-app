@@ -34,7 +34,8 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
             line_total INTEGER NOT NULL CHECK (line_total >= 0)
         );
         CREATE INDEX IF NOT EXISTS idx_purchase_orders_date ON purchase_orders(order_date);
-        CREATE INDEX IF NOT EXISTS idx_purchase_order_items_purchase ON purchase_order_items(purchase_id);",
+        CREATE INDEX IF NOT EXISTS idx_purchase_order_items_purchase ON purchase_order_items(purchase_id);
+        CREATE INDEX IF NOT EXISTS idx_purchase_order_items_product ON purchase_order_items(product_id);",
     )
 }
 
@@ -581,13 +582,15 @@ fn remove(conn: &Connection, id: i64) -> Result<(), String> {
     if status == "RECEIVED" {
         return Err("Daftar belanja yang sudah diterima tidak dapat dihapus.".into());
     }
-    conn.execute(
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    tx.execute(
         "DELETE FROM purchase_order_items WHERE purchase_id = ?1",
         params![id],
     )
     .map_err(|e| e.to_string())?;
-    conn.execute("DELETE FROM purchase_orders WHERE id = ?1", params![id])
+    tx.execute("DELETE FROM purchase_orders WHERE id = ?1", params![id])
         .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -619,8 +622,7 @@ pub fn save_purchase_order(
         .database
         .lock()
         .ok()
-        .filter(|cfg| !cfg.store_id.is_empty())
-        .map(|cfg| cfg.device_code.clone())
+        .map(|cfg| cfg.document_suffix().to_string())
         .unwrap_or_default();
     let mut conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     save_with_suffix(&mut conn, id, input, &device_code)

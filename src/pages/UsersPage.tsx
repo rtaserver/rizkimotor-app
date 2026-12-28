@@ -4,7 +4,13 @@ import { IconEdit, IconPlus, IconUsers } from "../icons";
 import { ConfirmDialog, ErrorState, Modal, useToast } from "../ui";
 import { humanError } from "../errors";
 
-export default function UsersPage({ currentUserId }: { currentUserId: number }) {
+export default function UsersPage({
+  currentUserId,
+  onUserChange,
+}: {
+  currentUserId: number;
+  onUserChange: (user: AuthUser) => void;
+}) {
   const toast = useToast();
   const [users, setUsers] = useState<AuthUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -64,12 +70,15 @@ export default function UsersPage({ currentUserId }: { currentUserId: number }) 
     setSaving(true);
     try {
       if (editing) {
-        await authApi.updateUser(editing.id, {
+        const updated = await authApi.updateUser(editing.id, {
           name: cleanName,
           username: cleanUsername,
           role,
           password,
         });
+        // Owner yang mengubah akunnya sendiri perlu melihat data barunya
+        // langsung di sesi ini, bukan setelah login ulang.
+        if (editing.id === currentUserId) onUserChange(updated);
         toast("success", "Akun diperbarui.");
       } else {
         await authApi.createUser({

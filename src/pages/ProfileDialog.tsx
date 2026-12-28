@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authApi, ROLE_LABEL, type AuthUser } from "../auth";
 import { humanError } from "../errors";
 import { readCompressedImage } from "../image";
@@ -21,8 +21,19 @@ const initialsOf = (name: string) =>
 
 export default function ProfileDialog({ open, user, onClose, onSaved }: Props) {
   const [busy, setBusy] = useState(false);
+  const [oldPassword, setOldPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
+
+  useEffect(() => {
+    if (open) return;
+    setOldPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+  }, [open]);
 
   async function apply(avatar: string | null) {
     setBusy(true);
@@ -34,6 +45,26 @@ export default function ProfileDialog({ open, user, onClose, onSaved }: Props) {
     } finally {
       setBusy(false);
       if (inputRef.current) inputRef.current.value = "";
+    }
+  }
+
+  async function changePassword(event: FormEvent) {
+    event.preventDefault();
+    if (passwordBusy) return;
+    if (!oldPassword) return toast("error", "Password saat ini wajib diisi.");
+    if (newPassword.length < 6) return toast("error", "Password baru minimal 6 karakter.");
+    if (newPassword !== confirmPassword) return toast("error", "Konfirmasi password tidak sama.");
+    setPasswordBusy(true);
+    try {
+      await authApi.changeMyPassword(oldPassword, newPassword);
+      toast("success", "Password berhasil diubah.");
+      setOldPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    } catch (err) {
+      toast("error", humanError(err));
+    } finally {
+      setPasswordBusy(false);
     }
   }
 
@@ -96,6 +127,50 @@ export default function ProfileDialog({ open, user, onClose, onSaved }: Props) {
         ) : null}
       </div>
       <p className="profile-hint">JPG atau PNG, maksimal 12 MB. Foto diperkecil otomatis agar aplikasi tetap ringan.</p>
+
+      <form className="profile-password" onSubmit={changePassword}>
+        <h3 className="section-title">Ubah Password</h3>
+        <div className="stack">
+          <label className="field">
+            <span>Password saat ini</span>
+            <input
+              className="input"
+              type="password"
+              value={oldPassword}
+              onChange={(event) => setOldPassword(event.target.value)}
+              autoComplete="current-password"
+            />
+          </label>
+          <div className="form-grid">
+            <label className="field">
+              <span>Password baru</span>
+              <input
+                className="input"
+                type="password"
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+                autoComplete="new-password"
+                placeholder="Minimal 6 karakter"
+              />
+            </label>
+            <label className="field">
+              <span>Ulangi password baru</span>
+              <input
+                className="input"
+                type="password"
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                autoComplete="new-password"
+              />
+            </label>
+          </div>
+          <div className="form-actions">
+            <button type="submit" className="btn btn-secondary" disabled={passwordBusy}>
+              {passwordBusy ? "Menyimpan..." : "Ubah Password"}
+            </button>
+          </div>
+        </div>
+      </form>
     </Modal>
   );
 }

@@ -5,6 +5,38 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-28
+
+### Ditambahkan
+
+- **Riwayat stok per produk di halaman Produk.** Tombol riwayat pada setiap baris produk membuka daftar pergerakan stok (waktu, perubahan, saldo setelahnya, catatan, pengguna) dari perintah `list_stock_movements` yang sebelumnya belum pernah ditampilkan. Penyesuaian stok di halaman ini kini mewajibkan catatan agar setiap perubahan bisa ditelusuri.
+- **Ubah password di dialog profil untuk semua peran.** Form ubah password dipindah dari halaman Pengaturan ke dialog profil, sesuai aturan akses bahwa setiap peran mengganti password sendiri dan hanya Owner dan Admin yang dapat membuka Pengaturan.
+- **Batas galat tampilan.** Galat saat merender satu halaman kini ditampilkan sebagai pesan dengan tombol coba lagi, bukan layar kosong, dan berpindah menu memulihkan aplikasi.
+- **Tombol kembali Android menutup dialog lebih dulu.** Dialog, lembar keranjang, dan menu samping yang sedang terbuka ditutup saat tombol kembali ditekan (`src/backButton.ts`), dan perilaku bawaan sistem tetap dipakai saat tidak ada yang terbuka.
+
+### Diubah
+
+- **Daftar transaksi memberi tahu batas 200 baris.** Bila daftar berisi 200 transaksi terbaru, halaman menampilkan petunjuk untuk memakai pencarian atau rentang tanggal.
+- **Stok contoh di pratinjau browser.** `devMock.ts` kini mencatat pergerakan stok untuk penyesuaian, penjualan, penerimaan barang, dan produk baru, serta memakai subtotal utang dan total transaksi yang sama dengan backend.
+
+### Diperbaiki
+
+- **Laporan, daftar transaksi, dan dashboard memakai indeks tanggal.** Filter `date(created_at) BETWEEN ...` yang memaksa pemindaian seluruh tabel diganti perbandingan rentang `created_at >= awal AND created_at < hari berikutnya`, sehingga query memakai indeks `idx_sales_created`. Pada 100.000 baris uji, satu query laporan turun dari sekitar 13 ms menjadi sekitar 0,003 ms. Tanggal yang tidak berformat `YYYY-MM-DD` tetap ditolak dengan pesan "Format tanggal tidak valid.".
+- **Kasir menolak transaksi yang bisa meluap atau tidak masuk akal.** Perkalian harga dan jumlah, penjumlahan subtotal, jumlah item, panjang nama/kode, dan harga item manual kini diperiksa sebelum disimpan, sehingga nilai sangat besar menghasilkan pesan galat alih-alih membuat aplikasi panic (build rilis memakai `panic = "abort"`). Produk yang harga jualnya belum diisi ditolak dengan pesan "Harga jual ... belum diisi." alih-alih terjual dengan harga Rp 0.
+- **Transaksi utang harus menyisakan utang.** Transaksi `utang` dengan uang muka sama dengan atau melebihi total kini ditolak, karena sebelumnya tidak membuat catatan utang tetapi tetap tercatat sebagai metode utang dengan kembalian 0. Tombol bayar di Kasir juga nonaktif dan menampilkan peringatan pada kondisi itu.
+- **Barang manual dari Daftar Belanja memakai kode perangkat saat toko online.** Produk yang dibuat dari barang manual kini memakai akhiran kode perangkat (`RM-001-0001`), sama seperti pembuatan produk biasa, sehingga dua perangkat tidak membuat kode yang sama.
+- **Jumlah produk kategori tidak lagi dihitung ganda.** `list_categories_with_counts` sudah menghitung produk sub-kategori pada kategori induknya; halaman Kategori tidak lagi menambahkan jumlah sub-kategori satu kali lagi pada kartu induk maupun badge total. Teks konfirmasi hapus kategori juga kini sesuai perilaku sebenarnya (produk menjadi tanpa kategori).
+- **Pencarian kasir mengurutkan hasil terbaik lebih dulu.** Hasil pencarian diurutkan berdasarkan skor pencocokan sehingga Enter menambahkan barang yang paling cocok. Enter saat kolom pencarian kosong tidak lagi menambahkan produk pertama.
+- **Tombol aksi modal tidak lagi terpotong di ponsel.** Baris tombol dialog di layar sempit kini membungkus dan boleh menyusut, sehingga tombol **Tutup** tidak keluar dari sisi kiri layar pada struk setelah pembayaran.
+- **Semua menu tampil di jendela desktop setinggi 720 px.** Jarak menu samping dirapatkan pada jendela desktop yang pendek, sedangkan ukuran sentuh di ponsel tidak berubah. Sebelumnya menu **Pengaturan** perlu digulir.
+- **Validasi akun konsisten saat mengubah pengguna.** `update_user` kini memakai aturan username yang sama dengan pembuatan akun, dan Owner yang mengubah akunnya sendiri langsung melihat data barunya di sesi berjalan.
+- **Pemulihan cadangan tidak berjalan bersamaan dengan sinkronisasi.** `backup_restore` menahan kunci sinkronisasi selama isi database diganti.
+- **Perintah berat tidak lagi membekukan jendela.** Login, pembuatan/ubah pengguna (hash Argon2), tes/simpan konfigurasi database, sinkronisasi manual, dan cadangan/pemulihan kini dijalankan di thread pool Tauri (`#[tauri::command(async)]`), bukan di thread utama UI.
+- **Berkas token sesi dibatasi untuk pemiliknya di Unix** (mode `0600`), sama seperti `database.json`.
+- **Label metode pembayaran di tampilan struk dan ekspor PNG konsisten** ("Bayar (Tunai)", bukan "Bayar (tunai)").
+- **Kategori yang dipilih harus masih ada.** Membuat atau mengubah produk dengan kategori yang sudah tidak ada menghasilkan pesan "Kategori yang dipilih tidak ditemukan." alih-alih galat foreign key mentah.
+- **Produk tanpa harga jual tidak bisa masuk keranjang.** `addProduct` menolak produk yang harga jualnya belum diisi dengan pesan "Harga ... belum diisi." agar kasir tidak menjual barang dengan harga Rp 0.
+
 ## [0.10.3] - 2026-12-10
 
 ### Diubah

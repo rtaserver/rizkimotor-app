@@ -61,7 +61,7 @@ Learn: [sinkronisasi](../learn/README.md#sinkronisasi).
 
 ## Pengaturan printer
 
-Disimpan di tabel `settings` pada SQLite lokal sebagai satu nilai JSON dengan kunci `app`, dan diubah dari halaman **Pengaturan**. Ikut tersinkronisasi antar perangkat seperti data lain.
+Disimpan di tabel `settings` pada SQLite lokal sebagai satu nilai JSON dengan kunci `app`, dan diubah dari halaman **Pengaturan**. Identitas toko (`storeName`, `storeAddress`, `storePhone`, `receiptFooter`) disimpan di tabel `store_profile` dan ikut tersinkronisasi antar perangkat; pengaturan printer hanya berlaku di perangkat yang menyimpannya.
 
 | Field | Tipe | Arti |
 | --- | --- | --- |

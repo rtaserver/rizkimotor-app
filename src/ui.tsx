@@ -1,4 +1,5 @@
 import {
+  Component,
   createContext,
   useCallback,
   useContext,
@@ -6,9 +7,24 @@ import {
   useMemo,
   useRef,
   useState,
+  type ErrorInfo,
   type ReactNode,
 } from "react";
 import { IconAlert, IconMoon, IconRefresh, IconSun, IconX } from "./icons";
+import { pushBackHandler } from "./backButton";
+
+/**
+ * Tombol kembali Android menutup elemen yang sedang terbuka (dialog, lembar
+ * keranjang, menu samping) selama `active` bernilai true.
+ */
+export function useBackButton(active: boolean, onBack: () => void) {
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
+  useEffect(() => {
+    if (!active) return;
+    return pushBackHandler(() => onBackRef.current());
+  }, [active]);
+}
 
 export const formatDateTime = (value: string) => {
   const date = new Date(value.replace(" ", "T"));
@@ -113,6 +129,12 @@ export function Modal({
   onCloseRef.current = onClose;
   const dismissibleRef = useRef(dismissible);
   dismissibleRef.current = dismissible;
+  // Dialog yang sedang terbuka menahan tombol kembali: ditutup bila boleh
+  // ditutup, atau diabaikan saat proses penting (mis. pemasangan pembaruan)
+  // supaya aplikasi tidak ikut tertutup.
+  useBackButton(open, () => {
+    if (dismissibleRef.current) onCloseRef.current();
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -297,6 +319,44 @@ export function Spinner({ label = "Memuat..." }: { label?: string }) {
       <span>{label}</span>
     </div>
   );
+}
+
+/**
+ * Menangkap galat render agar satu halaman yang gagal tidak membuat seluruh
+ * aplikasi menjadi layar kosong. Diletakkan di akar aplikasi dan di sekitar
+ * halaman aktif (dengan `key` per modul) supaya berpindah menu memulihkan.
+ */
+export class ErrorBoundary extends Component<
+  { children: ReactNode; onReset?: () => void },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("Galat tampilan:", error, info.componentStack);
+  }
+
+  private reset = () => {
+    this.setState({ error: null });
+    this.props.onReset?.();
+  };
+
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="page">
+        <ErrorState
+          title="Terjadi kesalahan tampilan"
+          description={this.state.error.message || "Coba buka kembali halaman ini."}
+          onRetry={this.reset}
+        />
+      </div>
+    );
+  }
 }
 
 const THEME_KEY = "rizkimotor.theme";

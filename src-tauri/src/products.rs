@@ -36,7 +36,9 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
             note TEXT NOT NULL,
             user_name TEXT NOT NULL,
             created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
-        );",
+        );
+        CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id);
+        CREATE INDEX IF NOT EXISTS idx_stock_movements_product ON stock_movements(product_id);",
     )?;
 
     // Migrasi database lama: tambahkan kolom baru bila belum ada.
@@ -218,6 +220,25 @@ fn validate(input: &ProductInput) -> Result<(), String> {
     }
     if input.stock < 0 || input.min_stock < 0 {
         return Err("Stok tidak boleh negatif.".into());
+    }
+    Ok(())
+}
+
+/// Kategori yang dipilih harus masih ada, agar pengguna mendapat pesan yang
+/// jelas alih-alih galat foreign key mentah (mis. setelah event sinkronisasi).
+fn validate_category(conn: &Connection, category_id: Option<i64>) -> Result<(), String> {
+    let Some(category_id) = category_id else {
+        return Ok(());
+    };
+    let exists: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM categories WHERE id = ?1)",
+            params![category_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if !exists {
+        return Err("Kategori yang dipilih tidak ditemukan. Pilih kategori lain.".into());
     }
     Ok(())
 }
@@ -454,10 +475,7 @@ pub struct CategoryRow {
 }
 
 /// Daftar kategori beserta jumlah produk (termasuk produk pada sub-kategorinya).
-#[tauri::command]
-pub fn list_categories_with_counts(state: State<AppState>) -> Result<Vec<CategoryRow>, String> {
-    require_role(&state, MANAGERS)?;
-    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+fn load_category_rows(conn: &Connection) -> Result<Vec<CategoryRow>, String> {
     let mut stmt = conn
         .prepare(
             "SELECT c.id, c.name, c.parent_id,
@@ -480,6 +498,13 @@ pub fn list_categories_with_counts(state: State<AppState>) -> Result<Vec<Categor
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|e| e.to_string())?;
     Ok(rows)
+}
+
+#[tauri::command]
+pub fn list_categories_with_counts(state: State<AppState>) -> Result<Vec<CategoryRow>, String> {
+    require_role(&state, MANAGERS)?;
+    let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+    load_category_rows(&conn)
 }
 
 #[tauri::command]
@@ -532,8 +557,7 @@ pub fn create_product(state: State<AppState>, input: ProductInput) -> Result<Pro
         .database
         .lock()
         .ok()
-        .filter(|cfg| !cfg.store_id.is_empty())
-        .map(|cfg| cfg.device_code.clone())
+        .map(|cfg| cfg.document_suffix().to_string())
         .unwrap_or_default();
     let mut conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     insert_product_with_suffix(&mut conn, &user.name, input, &device_code)
@@ -597,6 +621,7 @@ fn insert_product_with_suffix(
     device_code: &str,
 ) -> Result<Product, String> {
     validate(&input)?;
+    validate_category(conn, input.category_id)?;
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     let id = if input.code.trim().is_empty() {
         insert_generated_product(&tx, || generate_product_code(&tx, device_code), &input)?.1
@@ -621,8 +646,16 @@ pub fn create_products_from_purchase(
     input: PurchaseProductsInput,
 ) -> Result<Vec<Product>, String> {
     let user = require_role(&state, MANAGERS)?;
+    // Kode produk ikut memakai kode perangkat saat toko online, sama seperti
+    // create_product, supaya dua perangkat tidak membuat kode RM-xxxx yang sama.
+    let device_code = state
+        .database
+        .lock()
+        .ok()
+        .map(|cfg| cfg.document_suffix().to_string())
+        .unwrap_or_default();
     let mut conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
-    insert_products_from_purchase(&mut conn, &user.name, input)
+    insert_products_from_purchase(&mut conn, &user.name, input, &device_code)
 }
 
 #[derive(Deserialize)]
@@ -638,6 +671,7 @@ fn insert_products_from_purchase(
     conn: &mut Connection,
     user_name: &str,
     input: PurchaseProductsInput,
+    device_code: &str,
 ) -> Result<Vec<Product>, String> {
     let mut lines = {
         let mut stmt = conn
@@ -701,7 +735,7 @@ fn insert_products_from_purchase(
                 min_stock: 0,
                 active: true,
             },
-            "",
+            device_code,
         )?;
         conn.execute(
             "UPDATE purchase_order_items SET product_id = ?1 WHERE id = ?2",
@@ -802,6 +836,7 @@ fn update_product_row(conn: &Connection, id: i64, input: ProductInput) -> Result
         input.code = current.code.clone();
     }
     validate(&input)?;
+    validate_category(conn, input.category_id)?;
     let changed = conn
         .execute(
             "UPDATE products SET code = ?1, name = ?2, second_name = ?3, description = ?4,
@@ -1172,6 +1207,7 @@ mod tests {
                 purchase_id: 1,
                 line_ids: Vec::new(),
             },
+            "",
         )
         .unwrap();
         assert_eq!(created.len(), 2);
@@ -1199,6 +1235,7 @@ mod tests {
                 purchase_id: 1,
                 line_ids: Vec::new(),
             },
+            "",
         )
         .err()
         .unwrap();
@@ -1216,6 +1253,67 @@ mod tests {
         harga.sell_price = Some(18_000);
         let hasil = update_product_row(&conn, created[0].id, harga).unwrap();
         assert_eq!(hasil.sell_price, 18_000);
+    }
+
+    #[test]
+    fn manual_shopping_lines_use_device_suffix_when_online() {
+        let mut conn = test_db();
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS purchase_orders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                number TEXT NOT NULL,
+                order_date TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS purchase_order_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                purchase_id INTEGER NOT NULL,
+                product_id INTEGER,
+                code TEXT NOT NULL DEFAULT '',
+                name TEXT NOT NULL,
+                qty INTEGER NOT NULL,
+                cost_price INTEGER NOT NULL DEFAULT 0,
+                line_total INTEGER NOT NULL DEFAULT 0
+            );
+            INSERT INTO purchase_orders (number, order_date) VALUES ('PO-1', '2026-12-07');
+            INSERT INTO purchase_order_items (purchase_id, product_id, code, name, qty, cost_price, line_total)
+            VALUES (1, NULL, 'MANUAL', 'Oli gardan', 1, 15000, 15000);",
+        )
+        .unwrap();
+
+        let created = insert_products_from_purchase(
+            &mut conn,
+            "Owner",
+            PurchaseProductsInput {
+                purchase_id: 1,
+                line_ids: Vec::new(),
+            },
+            "007",
+        )
+        .unwrap();
+        assert_eq!(created.len(), 1);
+        assert_eq!(created[0].code, "RM-007-0001");
+    }
+
+    #[test]
+    fn category_rows_count_child_products_once_in_parent() {
+        let mut conn = test_db();
+        let parent = insert_category(&conn, "Sparepart", None).unwrap();
+        let child = insert_category(&conn, "Rem", Some(parent.id)).unwrap();
+
+        let mut direct = input("KR-60", 0);
+        direct.category_id = Some(parent.id);
+        insert_product(&mut conn, "Owner", direct).unwrap();
+        let mut in_child = input("KR-61", 0);
+        in_child.category_id = Some(child.id);
+        insert_product(&mut conn, "Owner", in_child).unwrap();
+
+        let rows = load_category_rows(&conn).unwrap();
+        let parent_row = rows.iter().find(|row| row.id == parent.id).unwrap();
+        let child_row = rows.iter().find(|row| row.id == child.id).unwrap();
+        // Induk sudah menghitung produk sub-kategorinya, jadi tampilan tidak
+        // boleh menambahkan angka anak lagi.
+        assert_eq!(parent_row.product_count, 2);
+        assert_eq!(child_row.product_count, 1);
     }
 
     #[test]
@@ -1374,5 +1472,27 @@ mod tests {
         let produk = insert_product(&mut conn, "Owner", data).unwrap();
         assert_eq!(produk.category_name.as_deref(), Some("Rem"));
         assert_eq!(produk.parent_category_name.as_deref(), Some("Sparepart"));
+    }
+
+    #[test]
+    fn missing_category_is_reported_clearly() {
+        let mut conn = test_db();
+        let mut data = input("KR-90", 2);
+        data.category_id = Some(999);
+        let err = insert_product(&mut conn, "Owner", data).err().unwrap();
+        assert!(
+            err.contains("Kategori yang dipilih tidak ditemukan"),
+            "pesan: {err}"
+        );
+
+        let produk = insert_product(&mut conn, "Owner", input("KR-91", 2)).unwrap();
+        let mut edit = input("KR-91", 2);
+        edit.category_id = Some(999);
+        let err = update_product_row(&conn, produk.id, edit).err().unwrap();
+        assert!(
+            err.contains("Kategori yang dipilih tidak ditemukan"),
+            "pesan: {err}"
+        );
+        assert_eq!(get_product(&conn, produk.id).unwrap().category_id, None);
     }
 }

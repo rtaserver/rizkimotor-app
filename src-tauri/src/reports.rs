@@ -93,7 +93,7 @@ fn days_in_month(year: i32, month: u32) -> u32 {
     }
 }
 
-fn clean_date(value: &str) -> Result<String, String> {
+pub(crate) fn clean_date(value: &str) -> Result<String, String> {
     let value = value.trim();
     let shape_ok = value.len() == 10
         && value.bytes().enumerate().all(|(index, byte)| match index {
@@ -128,7 +128,7 @@ fn load_rows(
  s.payment_method, s.total, s.discount,
  (SELECT COALESCE(SUM(qty), 0) FROM sale_items i WHERE i.sale_id = s.id)
  FROM sales s LEFT JOIN customers c ON c.id = s.customer_id
- WHERE date(s.created_at) BETWEEN date(?1) AND date(?2)
+ WHERE s.created_at >= ?1 AND s.created_at < date(?2, '+1 day')
  ORDER BY s.id DESC LIMIT ?3",
         )
         .map_err(|e| e.to_string())?;
@@ -157,10 +157,13 @@ fn build_report(conn: &Connection, from: &str, to: &str) -> Result<SalesReport, 
         return Err("Tanggal awal harus sebelum tanggal akhir.".into());
     }
 
+    // Rentang `created_at >= awal AND < hari berikutnya` memakai indeks
+    // idx_sales_created, sedangkan `date(created_at) BETWEEN` memaksa
+    // pemindaian seluruh tabel setiap laporan dibuka.
     let (revenue, transactions, discount): (i64, i64, i64) = conn
         .query_row(
             "SELECT COALESCE(SUM(total), 0), COUNT(*), COALESCE(SUM(discount), 0)
-             FROM sales WHERE date(created_at) BETWEEN date(?1) AND date(?2)",
+             FROM sales WHERE created_at >= ?1 AND created_at < date(?2, '+1 day')",
             params![from, to],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
@@ -169,7 +172,7 @@ fn build_report(conn: &Connection, from: &str, to: &str) -> Result<SalesReport, 
         .query_row(
             "SELECT COALESCE(SUM(i.qty), 0) FROM sale_items i
              JOIN sales s ON s.id = i.sale_id
-             WHERE date(s.created_at) BETWEEN date(?1) AND date(?2)",
+             WHERE s.created_at >= ?1 AND s.created_at < date(?2, '+1 day')",
             params![from, to],
             |r| r.get(0),
         )
@@ -183,7 +186,7 @@ fn build_report(conn: &Connection, from: &str, to: &str) -> Result<SalesReport, 
     let mut stmt = conn
         .prepare(
             "SELECT payment_method, COUNT(*), COALESCE(SUM(total), 0)
- FROM sales WHERE date(created_at) BETWEEN date(?1) AND date(?2)
+ FROM sales WHERE created_at >= ?1 AND created_at < date(?2, '+1 day')
  GROUP BY payment_method ORDER BY SUM(total) DESC",
         )
         .map_err(|e| e.to_string())?;
@@ -202,7 +205,7 @@ fn build_report(conn: &Connection, from: &str, to: &str) -> Result<SalesReport, 
     let mut stmt = conn
         .prepare(
             "SELECT date(created_at), COALESCE(SUM(total), 0), COUNT(*)
- FROM sales WHERE date(created_at) BETWEEN date(?1) AND date(?2)
+ FROM sales WHERE created_at >= ?1 AND created_at < date(?2, '+1 day')
  GROUP BY date(created_at) ORDER BY date(created_at)",
         )
         .map_err(|e| e.to_string())?;
@@ -222,7 +225,7 @@ fn build_report(conn: &Connection, from: &str, to: &str) -> Result<SalesReport, 
         .prepare(
             "SELECT i.name, SUM(i.qty), SUM(i.line_total) FROM sale_items i
  JOIN sales s ON s.id = i.sale_id
- WHERE date(s.created_at) BETWEEN date(?1) AND date(?2)
+ WHERE s.created_at >= ?1 AND s.created_at < date(?2, '+1 day')
  GROUP BY i.name ORDER BY SUM(i.qty) DESC, SUM(i.line_total) DESC LIMIT 8",
         )
         .map_err(|e| e.to_string())?;

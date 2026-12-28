@@ -183,6 +183,12 @@ fn restore_from(path: &Path, conn: &mut Connection) -> Result<(), String> {
 fn restore(state: &AppState, name: &str) -> Result<(), String> {
     let dir = backup_dir(state)?;
     let path = backup_path(&dir, name)?;
+    // Tahan kunci sinkronisasi selama pemulihan agar event dari perangkat lain
+    // tidak ditulis di tengah salinan database diganti.
+    let _sync_guard = state
+        .sync_lock
+        .lock()
+        .map_err(|_| "Sinkronisasi tidak tersedia.".to_string())?;
     let mut conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
     // Cadangan pengaman: pemulihan bisa dibatalkan dengan berkas ini.
     write_backup(&conn, &dir, "-sebelum-pulih")?;
@@ -231,7 +237,7 @@ pub fn backup_list(state: State<AppState>) -> Result<Vec<BackupEntry>, String> {
     Ok(scan(&dir).into_iter().map(|found| found.entry).collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn backup_create(state: State<AppState>) -> Result<BackupEntry, String> {
     crate::auth::require_role(&state, OWNER)?;
     let dir = backup_dir(&state)?;
@@ -239,7 +245,7 @@ pub fn backup_create(state: State<AppState>) -> Result<BackupEntry, String> {
     write_backup(&conn, &dir, "")
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn backup_restore(state: State<AppState>, name: String) -> Result<(), String> {
     crate::auth::require_role(&state, OWNER)?;
     restore(&state, &name)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { authApi, type AuthUser } from "../auth";
+import { type AuthUser } from "../auth";
 import { IconAlert, IconCheck, IconPrint, IconRefresh, IconSettings, IconTrash } from "../icons";
 import { PAPER_LABEL, settingsApi, type BluetoothDevice, type PrinterInfo, type Settings } from "../settings";
 import { humanError } from "../errors";
@@ -159,10 +159,6 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
   const [bluetoothError, setBluetoothError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [oldPassword, setOldPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [passwordBusy, setPasswordBusy] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [resetText, setResetText] = useState("");
   const [resetBusy, setResetBusy] = useState(false);
@@ -253,23 +249,6 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
     }
   }
 
-  async function changePassword() {
-    if (newPassword.length < 6) return toast("error", "Password baru minimal 6 karakter.");
-    if (newPassword !== confirmPassword) return toast("error", "Konfirmasi password tidak sama.");
-    setPasswordBusy(true);
-    try {
-      await authApi.changeMyPassword(oldPassword, newPassword);
-      toast("success", "Password berhasil diubah.");
-      setOldPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-    } catch (err) {
-      toast("error", humanError(err));
-    } finally {
-      setPasswordBusy(false);
-    }
-  }
-
   async function resetSalesHistory() {
     if (resetText.trim().toUpperCase() !== "RESET") return;
     setResetBusy(true);
@@ -308,7 +287,7 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
       <header className="page-head">
         <div>
           <h1>Pengaturan</h1>
-          <p>Informasi toko, printer thermal, dan keamanan akun.</p>
+          <p>Informasi toko, printer thermal, dan koneksi database.</p>
         </div>
         <div className="page-actions">
           <button type="button" className="btn btn-primary" onClick={save} disabled={busy}>
@@ -318,6 +297,10 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
       </header>
 
       {error ? <p className="error" style={{ marginBottom: "0.7rem" }} role="alert">{error}</p> : null}
+
+      <p className="small muted" style={{ marginBottom: "0.7rem" }}>
+        Ingin mengganti password? Buka menu profil (nama akun di bagian bawah menu samping).
+      </p>
 
       <div className="stack" style={{ gap: "0.8rem" }}>
         <section className="card card-pad">
@@ -489,29 +472,6 @@ export default function SettingsPage({ user }: { user: AuthUser }) {
         </section>
 
         <UpdateSection />
-
-        <section className="card card-pad">
-          <h3 className="section-title" style={{ marginBottom: "0.7rem" }}><IconSettings size={14} /> Keamanan Akun</h3>
-          <div className="form-grid" style={{ maxWidth: 620 }}>
-            <label className="field span-2">
-              <span>Password saat ini</span>
-              <input className="input" type="password" value={oldPassword} onChange={(event) => setOldPassword(event.target.value)} autoComplete="current-password" />
-            </label>
-            <label className="field">
-              <span>Password baru</span>
-              <input className="input" type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" />
-            </label>
-            <label className="field">
-              <span>Ulangi password baru</span>
-              <input className="input" type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" />
-            </label>
-            <div className="span-2 form-actions">
-              <button type="button" className="btn btn-secondary" onClick={changePassword} disabled={passwordBusy}>
-                {passwordBusy ? "Menyimpan..." : "Ubah Password"}
-              </button>
-            </div>
-          </div>
-        </section>
 
         {user.role === "owner" ? (
           <section className="card card-pad settings-danger">

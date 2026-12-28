@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readCompressedImage } from "../image";
 import {
   IconBarcode,
+  IconClock,
   IconEdit,
   IconImage,
   IconPackage,
@@ -19,8 +20,9 @@ import {
   type Category,
   type Product,
   type ProductInput,
+  type StockMovement,
 } from "../products";
-import { ConfirmDialog, ErrorState, Modal, digitsOnly, useToast } from "../ui";
+import { ConfirmDialog, ErrorState, Modal, digitsOnly, formatDateTime, useToast } from "../ui";
 import { humanError } from "../errors";
 import { printBarcodeLabels } from "../print";
 import { matchesSearch } from "../search";
@@ -76,6 +78,10 @@ export default function ProductsPage() {
   const [stockQty, setStockQty] = useState("");
   const [stockNote, setStockNote] = useState("");
   const [stockSaving, setStockSaving] = useState(false);
+  const [historyProduct, setHistoryProduct] = useState<Product | null>(null);
+  const [historyRows, setHistoryRows] = useState<StockMovement[] | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(() => {
@@ -91,7 +97,7 @@ export default function ProductsPage() {
         setLoadError(message);
       })
       .finally(() => setLoading(false));
-  }, [toast]);
+  }, []);
 
   useEffect(() => {
     load();
@@ -102,13 +108,11 @@ export default function ProductsPage() {
     return rows.filter((product) => {
       if (categoryFilter) {
         const selected = Number(categoryFilter);
-        const parent = categories.find((category) => category.id === selected);
+        // Filter kategori induk ikut menampilkan produk pada sub-kategorinya;
+        // filter sub-kategori hanya mencocokkan sub-kategori itu sendiri.
         const children = categories.filter((category) => category.parentId === selected).map((c) => c.id);
         const allowed = [selected, ...children];
         if (!allowed.includes(product.categoryId ?? -1)) return false;
-        if (parent?.parentId !== null && parent?.parentId !== undefined) {
-          /* child category filter: exact match only */
-        }
       }
       if (statusFilter !== "all" && stockLevel(product) !== statusFilter) return false;
       return matchesSearch(product, search);
@@ -222,6 +226,7 @@ export default function ProductsPage() {
     if (!stockProduct) return;
     const qty = Number(digitsOnly(stockQty));
     if (qty <= 0) return toast("error", "Jumlah harus lebih dari nol.");
+    if (!stockNote.trim()) return toast("error", "Catatan penyesuaian wajib diisi.");
     const delta = stockMode === "in" ? qty : -qty;
     if (stockProduct.stock + delta < 0) return toast("error", "Stok tidak boleh minus.");
     setStockSaving(true);
@@ -235,6 +240,18 @@ export default function ProductsPage() {
     } finally {
       setStockSaving(false);
     }
+  };
+
+  const openHistory = (product: Product) => {
+    setHistoryProduct(product);
+    setHistoryRows(null);
+    setHistoryError(null);
+    setHistoryLoading(true);
+    productsApi
+      .listStockMovements(product.id)
+      .then(setHistoryRows)
+      .catch((err) => setHistoryError(humanError(err)))
+      .finally(() => setHistoryLoading(false));
   };
 
   const print = (product: Product) => {
@@ -374,6 +391,9 @@ export default function ProductsPage() {
                         <div className="row-actions">
                           <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => openStock(product)} title="Sesuaikan stok" aria-label={`Sesuaikan stok ${product.name}`}>
                             <IconPackage size={14} />
+                          </button>
+                          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => openHistory(product)} title="Riwayat stok" aria-label={`Riwayat stok ${product.name}`}>
+                            <IconClock size={14} />
                           </button>
                           <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => print(product)} title="Cetak barcode" aria-label={`Cetak barcode ${product.name}`}>
                             <IconBarcode size={14} />
@@ -612,6 +632,7 @@ export default function ProductsPage() {
               onChange={(event) => setStockNote(event.target.value)}
               placeholder="mis. Barang datang dari supplier"
             />
+            <span className="field-help">Wajib diisi agar perubahan stok bisa ditelusuri di riwayat stok.</span>
           </label>
           {stockProduct ? (
             <div className="kv">
@@ -632,10 +653,70 @@ export default function ProductsPage() {
         </div>
       </Modal>
 
+      <Modal
+        open={historyProduct !== null}
+        title="Riwayat Stok"
+        subtitle={historyProduct ? `${historyProduct.name} · stok ${historyProduct.stock}` : undefined}
+        onClose={() => setHistoryProduct(null)}
+        wide
+      >
+        {historyLoading ? (
+          <div className="loading-row"><span className="spinner" /> Memuat riwayat stok...</div>
+        ) : historyError ? (
+          <ErrorState
+            title="Riwayat stok gagal dimuat"
+            description={historyError}
+            onRetry={historyProduct ? () => openHistory(historyProduct) : undefined}
+          />
+        ) : !historyRows || historyRows.length === 0 ? (
+          <div className="empty-state">
+            <div className="empty-icon"><IconClock size={30} /></div>
+            <p className="empty-title">Belum ada pergerakan stok</p>
+            <p className="empty-description">
+              Penyesuaian stok, penjualan, dan penerimaan barang akan tercatat di sini.
+            </p>
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table compact-table responsive-table">
+              <thead>
+                <tr>
+                  <th>Waktu</th>
+                  <th className="num">Perubahan</th>
+                  <th className="num">Stok</th>
+                  <th>Catatan</th>
+                  <th>Pengguna</th>
+                </tr>
+              </thead>
+              <tbody>
+                {historyRows.map((row) => (
+                  <tr key={row.id}>
+                    <td className="nowrap small" data-label="Waktu">{formatDateTime(row.createdAt)}</td>
+                    <td
+                      className="num nowrap"
+                      data-label="Perubahan"
+                      style={{
+                        fontWeight: 600,
+                        color: row.change > 0 ? "var(--green)" : row.change < 0 ? "var(--red)" : undefined,
+                      }}
+                    >
+                      {row.change > 0 ? `+${row.change}` : row.change}
+                    </td>
+                    <td className="num nowrap" data-label="Stok">{row.stockAfter}</td>
+                    <td className="cell-wrap" data-label="Catatan">{row.note}</td>
+                    <td className="small" data-label="Pengguna">{row.userName}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Modal>
+
  <ConfirmDialog
  open={deleting !== null}
  title="Hapus produk?"
- description={deleting ? `"${deleting.name}" akan dihapus permanen. Riwayat penjualan yang memakai produk ini tetap tersimpan.` : ""}
+ description={deleting ? `"${deleting.name}" akan dihapus permanen. Produk yang pernah terjual tidak dapat dihapus dan sebaiknya dinonaktifkan.` : ""}
  confirmLabel="Hapus produk"
  busy={deleteBusy}
  onConfirm={remove}

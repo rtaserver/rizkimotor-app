@@ -19,7 +19,7 @@ import {
   IconClock,
 } from "../icons";
 import { formatRupiah, stockLevel } from "../products";
-import { matchesSearch } from "../search";
+import { matchesSearch, productSearchScore } from "../search";
 import {
   PAYMENT_LABEL,
   salesApi,
@@ -41,7 +41,7 @@ import {
   unpricedManualCount as countUnpricedManual,
   type CartEntry,
 } from "../cart";
-import { ConfirmDialog, ErrorState, Modal, digitsOnly, formatDateTime, useToast } from "../ui";
+import { ConfirmDialog, ErrorState, Modal, digitsOnly, formatDateTime, useBackButton, useToast } from "../ui";
 import { humanError } from "../errors";
 import { ReceiptView } from "../Receipt";
 import { saleReceiptBlocks } from "../receiptBlocks";
@@ -77,6 +77,10 @@ export default function KasirPage() {
   const [deleteDraftTarget, setDeleteDraftTarget] = useState<SaleDraft | null>(null);
   const [deletingDraft, setDeletingDraft] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  // Penjaga klik ganda: state `submitting` baru terbaca setelah render ulang,
+  // jadi dua ketukan cepat pada tombol Bayar tidak boleh membuat dua transaksi.
+  const checkoutBusyRef = useRef(false);
+  useBackButton(mobileCartOpen, () => setMobileCartOpen(false));
 
   const loadDrafts = useCallback(() => {
     salesApi
@@ -119,14 +123,22 @@ export default function KasirPage() {
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [products]);
 
-  const filtered = useMemo(
-    () =>
-      products.filter(
+  const filtered = useMemo(() => {
+    const query = search.trim();
+    return products
+      .filter(
         (product) =>
-          (category === "all" || product.categoryId === category) && matchesSearch(product, search),
-      ),
-    [products, search, category],
-  );
+          (category === "all" || product.categoryId === category) && matchesSearch(product, query),
+      )
+      .sort((a, b) => {
+        // Pencocokan terbaik (kode/barcode atau nama yang persis) selalu di
+        // atas agar Enter menambahkan barang yang memang dicari.
+        if (!query) return 0;
+        const scoreA = productSearchScore(a, query) ?? 0;
+        const scoreB = productSearchScore(b, query) ?? 0;
+        return scoreA - scoreB || a.name.localeCompare(b.name, "id");
+      });
+  }, [products, search, category]);
 
   const { subtotal, discount: discountValue, total } = totals(cart, discount);
   const unpricedManualCount = countUnpricedManual(cart);
@@ -357,6 +369,8 @@ export default function KasirPage() {
     customerId: number | null;
     method: PaymentMethod;
   }) {
+    if (checkoutBusyRef.current) return;
+    checkoutBusyRef.current = true;
     setSubmitting(true);
     try {
       const sale = await salesApi.checkout({
@@ -381,6 +395,7 @@ export default function KasirPage() {
     } catch (err) {
       toast("error", humanError(err));
     } finally {
+      checkoutBusyRef.current = false;
       setSubmitting(false);
     }
   }
@@ -421,7 +436,10 @@ export default function KasirPage() {
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && filtered[0]) {
+                // Kolom kosong tidak boleh menambah produk pertama hanya karena
+                // Enter ditekan (mis. sisa ketukan scanner barcode).
+                if (event.key === "Enter" && search.trim() !== "" && filtered[0]) {
+                  event.preventDefault();
                   addProduct(filtered[0], false);
                 }
               }}
@@ -953,7 +971,7 @@ function PaymentModal({
   function submit() {
     if (submitting) return;
     if (isDebt) {
-      if (!customer) return;
+      if (!customer || paid >= total) return;
       onConfirm({ amount: paid, customerId: customer.id, method: "utang" });
       return;
     }
@@ -1023,10 +1041,17 @@ function PaymentModal({
             </div>
           </>
         ) : (
-          <div className="change-box">
-            <span>Sisa dicatat sebagai utang</span>
-            <strong>{formatRupiah(Math.max(0, total - paid))}</strong>
-          </div>
+          <>
+            <div className={`change-box ${paid >= total ? "less" : ""}`}>
+              <span>Sisa dicatat sebagai utang</span>
+              <strong>{formatRupiah(Math.max(0, total - paid))}</strong>
+            </div>
+            {paid >= total ? (
+              <p className="small error" role="alert">
+                Uang muka harus lebih kecil dari total agar sisanya dicatat sebagai utang.
+              </p>
+            ) : null}
+          </>
         )}
 
         <div className="field">
@@ -1108,7 +1133,7 @@ function PaymentModal({
         <button
           type="button"
           className="btn btn-primary btn-lg btn-block"
-          disabled={submitting || !enough || (isDebt && !customer)}
+          disabled={submitting || !enough || (isDebt && (!customer || paid >= total))}
           onClick={submit}
         >
           {submitting ? "Memproses..." : isDebt ? "Simpan sebagai Utang" : `Bayar ${PAYMENT_LABEL[effectiveMethod]}`}
