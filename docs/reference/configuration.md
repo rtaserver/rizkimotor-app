@@ -123,8 +123,6 @@ Database SQLite berisi seluruh data toko. Tidak terhapus saat aplikasi diperbaru
 | Platform | Lokasi |
 | --- | --- |
 | Windows | `%APPDATA%\com.rizkimotor.app\rizkimotor.db` |
-| macOS | `~/Library/Application Support/com.rizkimotor.app/rizkimotor.db` |
-| Linux | `~/.local/share/com.rizkimotor.app/rizkimotor.db` |
 | Android | folder data privat aplikasi, tidak terlihat dari file manager |
 
 `database.json` berada di folder yang sama. Cadangan database dibuat otomatis, jadi kedua berkas tidak perlu disalin manual; lihat [Cadangan database](#cadangan-database).

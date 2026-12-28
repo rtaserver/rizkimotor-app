@@ -75,25 +75,13 @@ const footer = [
       .map((name) => code("RizkiMotor_" + name))
       .join(", ") +
     " |",
-  "| macOS universal (Apple Silicon + Intel) | " +
-    code("RizkiMotor_" + version + "_universal.dmg") +
-    " |",
-  "| Linux (x64) | " +
-    [
-      "RizkiMotor_" + version + "_amd64.AppImage",
-      "RizkiMotor_" + version + "_amd64.deb",
-      "RizkiMotor_" + version + "_amd64.rpm",
-    ]
-      .map(code)
-      .join(", ") +
-    " |",
   "| Android 7.0+ (universal: arm64-v8a, armeabi-v7a, x86, x86_64) | " +
     code("RizkiMotor_" + version + "_android-universal.apk") +
     " |",
   "",
   "## Catatan pemasangan",
   "",
-  "Build desktop **belum ditandatangani** (unsigned) dan tidak melewati notarization. Sistem operasi akan menampilkan peringatan saat pertama kali dijalankan. APK Android ditandatangani dengan kunci rilis proyek.",
+  "Build desktop **belum ditandatangani** (unsigned), sehingga Windows akan menampilkan peringatan saat pertama kali dijalankan. APK Android ditandatangani dengan kunci rilis proyek.",
   "",
   "### Windows",
   "",
@@ -102,36 +90,6 @@ const footer = [
   "3. Versi portable tidak perlu dipasang: ekstrak lalu jalankan " +
     code("RizkiMotor_" + version + "_x64_portable.exe") +
     ".",
-  "",
-  "### macOS",
-  "",
-  "1. Buka DMG lalu seret **Rizki Motor** ke folder **Applications**.",
-  "2. Klik kanan aplikasi dan pilih **Open** pada peluncuran pertama.",
-  "3. Bila tetap diblokir, jalankan:",
-  "",
-  "   " + code("xattr -cr " + JSON.stringify("/Applications/Rizki Motor.app")),
-  "",
-  "### Linux",
-  "",
-  "AppImage:",
-  "",
-  code(
-    "chmod +x RizkiMotor_" +
-      version +
-      "_amd64.AppImage && ./RizkiMotor_" +
-      version +
-      "_amd64.AppImage",
-  ),
-  "",
-  "Debian/Ubuntu (sekalian memasang dependensi WebKitGTK):",
-  "",
-  code("sudo apt install ./RizkiMotor_" + version + "_amd64.deb"),
-  "",
-  "Fedora/RHEL:",
-  "",
-  code("sudo dnf install ./RizkiMotor_" + version + "_amd64.rpm"),
-  "",
-  "Linux memerlukan WebKitGTK 4.1 (Ubuntu 22.04 atau lebih baru).",
   "",
   "### Android",
   "",
@@ -147,13 +105,7 @@ const footer = [
   "",
   "Unduh juga " +
     code("SHA256SUMS.txt") +
-    ", lalu jalankan dari folder yang sama:",
-  "",
-  code("sha256sum -c SHA256SUMS.txt") + " (Linux)",
-  "",
-  code("shasum -a 256 -c SHA256SUMS.txt") + " (macOS)",
-  "",
-  "Windows (PowerShell), bandingkan hasilnya dengan isi " +
+    ", lalu jalankan dari folder yang sama (PowerShell) dan bandingkan hasilnya dengan isi " +
     code("SHA256SUMS.txt") +
     ":",
   "",

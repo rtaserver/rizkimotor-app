@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project overview
 
-**Rizki Motor POS** is an offline-first point-of-sale app for a motorcycle spare-part shop: a Tauri 2 application (desktop: Windows/macOS/Linux; mobile: Android) with a React 19 + TypeScript + Vite frontend (`src/`) and a Rust backend (`src-tauri/`) backed by a local SQLite database (`rizkimotor.db`, rusqlite bundled). SQLite is always the working database; optional sync replicates row changes to Supabase, Google Sheets, or Firebase Firestore.
+**Rizki Motor POS** is an offline-first point-of-sale app for a motorcycle spare-part shop: a Tauri 2 application (desktop: Windows; mobile: Android) with a React 19 + TypeScript + Vite frontend (`src/`) and a Rust backend (`src-tauri/`) backed by a local SQLite database (`rizkimotor.db`, rusqlite bundled). SQLite is always the working database; optional sync replicates row changes to Supabase, Google Sheets, or Firebase Firestore.
 
 All user-facing UI text, error messages, docs, and code comments are **Indonesian**. Keep new strings, comments, docs, and commit messages in Indonesian (commits follow Conventional Commits: `feat:`, `fix:`, `chore(release): x.y.z`).
 

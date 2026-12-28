@@ -17,13 +17,12 @@ Workflow [`.github/workflows/release.yml`](../../.github/workflows/release.yml) 
 - membaca versi dari `package.json` dan membuat tag `v<versi>` sesuai versi aplikasi,
 - memvalidasi versi di semua berkas serta bagian changelog sebelum build dimulai,
 - membangun **Windows x64** (NSIS, MSI, portable EXE),
-- membangun **macOS universal** (DMG dengan ad-hoc signature, tanpa sertifikat),
-- membangun **Linux x64** (AppImage, DEB, RPM),
+- membangun APK **Android universal** yang ditandatangani; lihat [APK Android](#apk-android),
 - membuat manifest pembaruan `latest.json` beserta tanda tangan minisign,
 - membuat checksum `SHA256SUMS.txt` untuk semua aset rilis, termasuk `latest.json` dan APK Android,
 - mempublikasikan GitHub Release beserta semua berkas.
 
-APK Android universal juga dibangun oleh workflow **Release** ini dan termasuk dalam `SHA256SUMS.txt`; lihat [APK Android](#apk-android).
+Build **macOS** dan **Linux** sudah dihapus dari alur rilis; rilis hanya berisi Windows x64 dan Android universal.
 
 Rilis otomatis berjalan setelah CI sukses untuk push ke branch default `master`; workflow tidak dipicu oleh push tag saja. Tag `v<versi>` dibuat saat rilis dipublikasikan. Jika versi tersebut sudah dirilis, workflow hanya memvalidasi lalu berhenti tanpa build ulang.
 
@@ -97,7 +96,7 @@ keyPassword=...
 
 Halaman **Pengaturan > Pembaruan Aplikasi** memeriksa rilis terbaru di GitHub, menampilkan catatan rilis, dan menyediakan tombol pembaruan. Pemeriksaan berjalan otomatis saat aplikasi dibuka; jika ada versi baru, dialog pembaruan muncul dengan pilihan **Nanti** atau memasang.
 
-- **Desktop (Windows, macOS, Linux)** — mulai v0.2.0, tombol **Perbarui Sekarang** mengunduh dan memasang pembaruan langsung dari dalam aplikasi, lalu memulai ulang aplikasi secara otomatis.
+- **Windows** — mulai v0.2.0, tombol **Perbarui Sekarang** mengunduh dan memasang pembaruan langsung dari dalam aplikasi, lalu memulai ulang aplikasi secara otomatis.
 - **Android** — tombol **Unduh & Pasang** mengunduh `RizkiMotor_<versi>_android-universal.apk` dari rilis GitHub di dalam aplikasi, menampilkan persentase unduhan, lalu membuka pemasang paket Android. Pemakaian pertama meminta izin **Pasang aplikasi tak dikenal** untuk RIZKI MOTOR; setelah diizinkan, tekan tombol sekali lagi. Pemeriksaan memakai GitHub API tanpa token, sehingga tunduk pada batas 60 permintaan per jam per alamat IP; jika batas tercapai, unduh APK langsung dari halaman rilis.
 
 Pembaruan memakai tanda tangan **minisign** (bukan code signing OS). Kunci publik disimpan di `src-tauri/tauri.conf.json`; kunci privat dan password-nya hanya boleh berada di GitHub Actions secrets:
@@ -111,13 +110,12 @@ Siapkan secret saat pertama kali mengaktifkan rilis updater:
 2. Salin isi file private key ke repository **Settings > Secrets and variables > Actions** dengan nama `TAURI_SIGNING_PRIVATE_KEY`. Bila key memakai password, tambahkan `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` juga.
 3. Ganti nilai `plugins.updater.pubkey` di `src-tauri/tauri.conf.json` dengan isi file `<path-kunci>.pub`, lalu commit perubahan tersebut.
 
-Endpoints pembaruan mengarah ke `https://github.com/rtaserver/rizkimotor-app/releases/latest/download/latest.json`. Workflow rilis membuat `latest.json` dari `CHANGELOG.md`, menyertakan URL dan signature untuk Windows, macOS (Intel & Apple Silicon), dan Linux, lalu mengunggahnya bersama artifact lain. Jangan menghapus `latest.json` atau berkas `.sig` dari rilis, karena pemeriksaan pembaruan akan gagal.
+Endpoints pembaruan mengarah ke `https://github.com/rtaserver/rizkimotor-app/releases/latest/download/latest.json`. Workflow rilis membuat `latest.json` dari `CHANGELOG.md`, menyertakan URL dan signature untuk Windows, lalu mengunggahnya bersama artifact lain. Jangan menghapus `latest.json` atau berkas `.sig` dari rilis, karena pemeriksaan pembaruan akan gagal.
 
 Catatan:
 
 - Pembaruan otomatis hanya tersedia untuk instalasi yang dibangun mulai v0.2.0. Instalasi lama perlu memasang v0.2.0 secara manual satu kali.
 - Setelah public key dirotasi, instalasi yang memakai key sebelumnya tidak dapat memverifikasi update baru; pasang build baru secara manual satu kali.
-- Di Linux, pembaruan otomatis hanya untuk **AppImage**. Paket DEB/RPM diperbarui manual melalui package manager.
 - Versi portable Windows tidak ikut diperbarui otomatis; gunakan installer NSIS agar pembaruan dapat dipasang.
 - Jika kunci privat hilang, pengguna tidak dapat menerima pembaruan berikutnya sampai aplikasi dipasang ulang dengan kunci baru. Simpan cadangan kunci di tempat aman.
 
@@ -125,28 +123,8 @@ Catatan:
 
 **Windows**: saat SmartScreen muncul, pilih **More info** lalu **Run anyway**. Versi portable tidak perlu dipasang.
 
-**macOS**: aplikasi diberi ad-hoc signature tetapi tidak dinotarisasi. Klik kanan aplikasi lalu **Open** pada peluncuran pertama. Bila tetap diblokir:
-
-```bash
-xattr -cr "/Applications/Rizki Motor.app"
-```
-
-**Linux**:
-
-```bash
-chmod +x RizkiMotor_*_amd64.AppImage
-./RizkiMotor_*_amd64.AppImage
-
-# Debian/Ubuntu
-sudo apt install ./RizkiMotor_*_amd64.deb
-
-# Fedora/RHEL
-sudo dnf install ./RizkiMotor_*_amd64.rpm
-```
-
 Selalu verifikasi unduhan dengan `SHA256SUMS.txt`:
 
-```bash
-sha256sum -c SHA256SUMS.txt          # Linux
-shasum -a 256 -c SHA256SUMS.txt      # macOS
+```powershell
+Get-FileHash .\RizkiMotor_*.exe -Algorithm SHA256
 ```

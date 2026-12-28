@@ -16,6 +16,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ### Diubah
 
+- **Build rilis hanya Windows x64 dan Android universal.** Build macOS dan Linux dihapus dari workflow **Release**, `scripts/update-manifest.mjs`, `scripts/release-notes.mjs`, serta dokumentasi rilis, karena build macOS gagal dijalankan pada runner GitHub. Aset rilis kini: NSIS `.exe`, MSI, portable `.exe` Windows, dan APK Android universal; `latest.json` hanya memuat platform `windows-x86_64`.
 - **Daftar transaksi memberi tahu batas 200 baris.** Bila daftar berisi 200 transaksi terbaru, halaman menampilkan petunjuk untuk memakai pencarian atau rentang tanggal.
 - **Stok contoh di pratinjau browser.** `devMock.ts` kini mencatat pergerakan stok untuk penyesuaian, penjualan, penerimaan barang, dan produk baru, serta memakai subtotal utang dan total transaksi yang sama dengan backend.
 

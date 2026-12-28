@@ -129,14 +129,6 @@ jobs:
             name: Windows x64
             os: windows-latest
             arch: x64
-          - slug: macos-universal
-            name: macOS Universal
-            os: macos-15
-            arch: universal
-          - slug: linux-x64
-            name: Linux x64
-            os: ubuntu-22.04
-            arch: amd64
     steps:
       - uses: actions/checkout@v7
         with:
@@ -161,37 +153,11 @@ jobs:
         with:
           workspaces: src-tauri
 
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            patchelf \
-            rpm
-
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build bundles (Windows/Linux)
-        if: runner.os != 'macOS'
+      - name: Build bundles (Windows)
         run: npm run tauri build
-
-      - name: Build bundles (macOS universal, ad-hoc)
-        if: runner.os == 'macOS'
-        env:
-          APPLE_SIGNING_IDENTITY: "-"
-        run: |
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          npm run tauri build -- --target universal-apple-darwin
 
       - name: Collect release assets
         shell: bash
@@ -201,24 +167,10 @@ jobs:
           set -euo pipefail
           VERSION="$(node -p "require('./package.json').version")"
           mkdir -p release
-
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            cp src-tauri/target/release/bundle/nsis/*-setup.exe "release/RizkiMotor_${VERSION}_${ARCH}_setup.exe"
-            cp src-tauri/target/release/bundle/nsis/*-setup.exe.sig "release/RizkiMotor_${VERSION}_${ARCH}_setup.exe.sig"
-            cp src-tauri/target/release/bundle/msi/*.msi "release/RizkiMotor_${VERSION}_${ARCH}.msi"
-            cp src-tauri/target/release/rizkimotor.exe "release/RizkiMotor_${VERSION}_${ARCH}_portable.exe"
-          elif [ "$RUNNER_OS" = "macOS" ]; then
-            cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg "release/RizkiMotor_${VERSION}_${ARCH}.dmg"
-            APP_TGZ="$(find src-tauri/target/universal-apple-darwin/release/bundle/macos -maxdepth 1 -name '*.app.tar.gz' -print -quit)"
-            cp "$APP_TGZ" "release/RizkiMotor_${VERSION}_${ARCH}.app.tar.gz"
-            cp "$APP_TGZ.sig" "release/RizkiMotor_${VERSION}_${ARCH}.app.tar.gz.sig"
-          else
-            cp src-tauri/target/release/bundle/appimage/*.AppImage "release/RizkiMotor_${VERSION}_${ARCH}.AppImage"
-            cp src-tauri/target/release/bundle/appimage/*.AppImage.sig "release/RizkiMotor_${VERSION}_${ARCH}.AppImage.sig"
-            cp src-tauri/target/release/bundle/deb/*.deb "release/RizkiMotor_${VERSION}_${ARCH}.deb"
-            cp src-tauri/target/release/bundle/rpm/*.rpm "release/RizkiMotor_${VERSION}_${ARCH}.rpm"
-          fi
-
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe "release/RizkiMotor_${VERSION}_${ARCH}_setup.exe"
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe.sig "release/RizkiMotor_${VERSION}_${ARCH}_setup.exe.sig"
+          cp src-tauri/target/release/bundle/msi/*.msi "release/RizkiMotor_${VERSION}_${ARCH}.msi"
+          cp src-tauri/target/release/rizkimotor.exe "release/RizkiMotor_${VERSION}_${ARCH}_portable.exe"
           ls -lh release
 
       - name: Upload bundles

@@ -14,7 +14,7 @@ Dokumen ini merangkum hasil audit menyeluruh atas kode, database, keamanan, alur
 | Backend | Kesalahan Rust sudah dikembalikan sebagai string berbahasa Indonesia. Temuan: `checkout` memakai aritmetika bertanda yang bisa panic, beberapa perintah berat memblokir thread utama. | `checked_mul`/`checked_add`/`try_fold`, batas masukan, perintah async. | Selesai |
 | UI/UX | Desain sistem token v2, mode terang/gelap, layout responsif desktop dan Android sudah mapan. Temuan: tombol aksi modal terpotong di layar sempit, menu samping perlu digulir pada jendela 720 px, riwayat stok belum terlihat, ubah password tidak di tempat yang didokumentasikan. | Perbaikan tata letak, tombol riwayat stok, dialog profil lengkap, daftar transaksi memberi catatan batas. | Selesai |
 | Android | Proyek Android, plugin Bluetooth/APK, dan job CI Android tersedia. Tombol kembali sistem langsung keluar dari aplikasi meski dialog terbuka. | Handler tombol kembali menutup dialog/lembar keranjang/menu terlebih dahulu. | Diperbaiki; build Android belum diuji di mesin ini |
-| Desktop | Windows/macOS/Linux: printer spooler/jaringan, updater bawaan, CSP ketat. | Menu samping dirapikan untuk tinggi 720 px; tidak ada perubahan signifikan lain. | Diperiksa; build desktop belum dijalankan di mesin ini |
+| Desktop | Windows: printer spooler/jaringan, updater bawaan, CSP ketat. | Menu samping dirapikan untuk tinggi 720 px; build rilis macOS dan Linux kemudian dihapus atas permintaan pemilik proyek. | Diperiksa; build Windows diuji lewat `npm run tauri:build` |
 | Testing | `npm test` dan `cargo test` passing, CI lengkap. | Ditambah tes baru: Vitest 80 → 85, Rust 148 → 159. | PASS |
 
 ## Temuan dan perbaikan yang diterapkan
@@ -90,7 +90,7 @@ Dokumen ini merangkum hasil audit menyeluruh atas kode, database, keamanan, alur
 ### Tidak diuji di mesin ini (BLOCKED oleh toolchain)
 
 - Build Android (`cargo check --target aarch64-linux-android`, Gradle, pemasangan APK) — toolchain Android SDK/NDK tidak diverifikasi di sesi ini.
-- Build macOS/Linux — tidak tersedia di mesin Windows ini.
+- Build macOS/Linux — tidak tersedia di mesin Windows ini; build keduanya kemudian dihapus dari alur rilis (workflow **Release**, manifest pembaruan, dan dokumentasi rilis) karena job macOS gagal dialokasikan di runner GitHub.
 - Pengujian di perangkat fisik Android untuk tombol kembali dan printer Bluetooth.
 
 ## Keterbatasan yang diketahui
@@ -106,4 +106,4 @@ Dokumen ini merangkum hasil audit menyeluruh atas kode, database, keamanan, alur
 2. Menambahkan paginasi atau pencarian server-side untuk daftar transaksi dan katalog berukuran besar.
 3. Menambahkan log aktivitas pengguna (siapa melakukan apa) bila dibutuhkan untuk audit toko.
 4. Menyimpan `cost_price` per baris penjualan bila laporan laba/rugi dibutuhkan.
-5. Menjalankan build dan uji perangkat Android serta macOS/Linux di lingkungan yang memiliki toolchain-nya.
+5. Menjalankan build dan uji perangkat Android di lingkungan yang memiliki toolchain-nya.

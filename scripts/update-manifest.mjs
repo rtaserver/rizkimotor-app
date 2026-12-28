@@ -35,13 +35,9 @@ const entry = (asset) => ({
 
 const platforms = {};
 const windows = `RizkiMotor_${version}_x64_setup.exe`;
-const linux = `RizkiMotor_${version}_amd64.AppImage`;
-const mac = `RizkiMotor_${version}_universal.app.tar.gz`;
 
+// Hanya Windows desktop yang dibangun dan dirilis; macOS dan Linux dihapus dari alur rilis.
 platforms["windows-x86_64"] = entry(windows);
-platforms["linux-x86_64"] = entry(linux);
-platforms["darwin-x86_64"] = entry(mac);
-platforms["darwin-aarch64"] = entry(mac);
 
 const manifest = {
   version,
