@@ -4,6 +4,12 @@ use tauri::AppHandle;
 const ESC: u8 = 0x1b;
 const GS: u8 = 0x1d;
 
+/// Ukuran huruf label: kelipatan lebar & tinggi karakter ESC/POS.
+pub const LABEL_SIZE_MIN: u8 = 2;
+pub const LABEL_SIZE_MAX: u8 = 4;
+/// Batas jumlah salinan per perintah cetak label.
+pub const LABEL_COPIES_MAX: u32 = 99;
+
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PrinterInfo {
@@ -237,6 +243,94 @@ pub fn render(receipt: &Receipt) -> Vec<u8> {
     // Potong kertas (GS V 66 0) setelah memberi jarak.
     out.extend_from_slice(&[GS, b'V', 66, 0]);
     out
+}
+
+/// Memecah teks label menjadi baris yang muat pada jumlah kolom tertentu.
+/// Baris eksplisit dipertahankan, baris kosong dilewati, dan kata yang lebih
+/// panjang dari satu baris dipecah per karakter. Harus sama dengan
+/// `labelLines` di `src/label.ts`.
+fn label_lines(text: &str, columns: usize) -> Vec<String> {
+    let columns = columns.max(1);
+    let mut lines: Vec<String> = Vec::new();
+    for raw in text.lines() {
+        let words: Vec<&str> = raw.split_whitespace().collect();
+        if words.is_empty() {
+            continue;
+        }
+        let mut current = String::new();
+        for word in words {
+            if current.is_empty() {
+                let mut rest = word.to_string();
+                while rest.chars().count() > columns {
+                    let chunk: String = rest.chars().take(columns).collect();
+                    let consumed = chunk.chars().count();
+                    lines.push(chunk);
+                    rest = rest.chars().skip(consumed).collect();
+                }
+                current = rest;
+                continue;
+            }
+            if current.chars().count() + 1 + word.chars().count() <= columns {
+                current.push(' ');
+                current.push_str(word);
+                continue;
+            }
+            lines.push(std::mem::take(&mut current));
+            let mut rest = word.to_string();
+            while rest.chars().count() > columns {
+                let chunk: String = rest.chars().take(columns).collect();
+                let consumed = chunk.chars().count();
+                lines.push(chunk);
+                rest = rest.chars().skip(consumed).collect();
+            }
+            current = rest;
+        }
+        if !current.is_empty() {
+            lines.push(current);
+        }
+    }
+    lines
+}
+
+/// Menyusun label teks ESC/POS. Huruf dicetak rata tengah, tebal, dan
+/// diperbesar lebar & tinggi sesuai `size` (2–4 kali). Setiap salinan
+/// diakhiri jarak dan perintah potong kertas.
+pub fn render_label(
+    text: &str,
+    copies: u32,
+    size: u8,
+    paper_width: u16,
+) -> Result<Vec<u8>, String> {
+    if text.trim().is_empty() {
+        return Err("Teks label wajib diisi.".into());
+    }
+    if !(1..=LABEL_COPIES_MAX).contains(&copies) {
+        return Err(format!("Jumlah salinan harus 1 sampai {LABEL_COPIES_MAX}."));
+    }
+    if !(LABEL_SIZE_MIN..=LABEL_SIZE_MAX).contains(&size) {
+        return Err(format!(
+            "Ukuran teks harus {LABEL_SIZE_MIN} sampai {LABEL_SIZE_MAX}."
+        ));
+    }
+    let columns = (char_width(paper_width) / size as usize).max(1);
+    let lines = label_lines(text, columns);
+    let scale = ((size - 1) << 4) | (size - 1);
+    let mut out: Vec<u8> = Vec::new();
+    for _ in 0..copies {
+        out.extend_from_slice(&[ESC, b'@']);
+        out.extend_from_slice(&[ESC, b'a', 1]);
+        out.extend_from_slice(&[ESC, b'E', 1]);
+        out.extend_from_slice(&[GS, b'!', scale]);
+        for line in &lines {
+            push_line(&mut out, line);
+        }
+        out.extend_from_slice(&[GS, b'!', 0]);
+        out.extend_from_slice(&[ESC, b'E', 0]);
+        push_line(&mut out, "");
+        push_line(&mut out, "");
+        out.extend_from_slice(&[GS, b'V', 66, 0]);
+    }
+    Ok(out)
 }
 
 pub fn sample_receipt(settings: &Settings) -> Receipt {
@@ -722,5 +816,95 @@ mod tests {
     #[test]
     fn non_ascii_is_replaced_not_dropped() {
         assert_eq!(ascii("Oli 5W-30 ✓"), "Oli 5W-30 ?");
+    }
+
+    fn count_cuts(bytes: &[u8]) -> usize {
+        bytes
+            .windows(4)
+            .filter(|w| *w == [GS, b'V', 66, 0])
+            .count()
+    }
+
+    #[test]
+    fn label_prints_big_bold_centered_text() {
+        let bytes = render_label("Supra X", 1, 4, 58).unwrap();
+        assert!(bytes.starts_with(&[ESC, b'@']));
+        assert!(bytes.windows(3).any(|w| w == [ESC, b'a', 1]));
+        assert!(bytes.windows(3).any(|w| w == [ESC, b'E', 1]));
+        assert!(bytes.windows(3).any(|w| w == [GS, b'!', 0x33]));
+        assert_eq!(printable_lines(&bytes), vec!["Supra X"]);
+    }
+
+    #[test]
+    fn label_size_bytes_follow_multiplier() {
+        for (size, scale) in [(2u8, 0x11u8), (3, 0x22), (4, 0x33)] {
+            let bytes = render_label("Supra X", 1, size, 58).unwrap();
+            assert!(bytes.windows(3).any(|w| w == [GS, b'!', scale]));
+            assert!(bytes.windows(3).any(|w| w == [GS, b'!', 0]));
+        }
+    }
+
+    #[test]
+    fn label_wraps_within_paper_columns() {
+        for (paper, size) in [(58u16, 2u8), (58, 3), (58, 4), (80, 2), (80, 4)] {
+            let columns = char_width(paper) / size as usize;
+            let bytes = render_label("Kampas Rem Depan Original Yamaha", 1, size, paper).unwrap();
+            let lines = printable_lines(&bytes);
+            assert!(lines.len() > 1);
+            for line in lines {
+                assert!(
+                    line.chars().count() <= columns,
+                    "{paper}mm {size}x terlalu panjang: {line}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn label_cuts_once_per_copy() {
+        let bytes = render_label("Supra X", 3, 3, 58).unwrap();
+        assert_eq!(count_cuts(&bytes), 3);
+    }
+
+    #[test]
+    fn label_splits_words_longer_than_a_line() {
+        assert_eq!(
+            label_lines("SUPRAX123456", 4),
+            vec!["SUPR", "AX12", "3456"]
+        );
+        let bytes = render_label("SUPRAX123456", 1, 4, 58).unwrap();
+        assert_eq!(printable_lines(&bytes), vec!["SUPRAX12", "3456"]);
+    }
+
+    #[test]
+    fn label_lines_keep_explicit_lines_and_skip_blank() {
+        assert_eq!(
+            label_lines("Supra X\n\n  Beat  ", 8),
+            vec!["Supra X", "Beat"]
+        );
+    }
+
+    #[test]
+    fn label_rejects_empty_text_and_invalid_input() {
+        assert_eq!(
+            render_label("   ", 1, 3, 58).unwrap_err(),
+            "Teks label wajib diisi."
+        );
+        assert_eq!(
+            render_label("Supra X", 0, 3, 58).unwrap_err(),
+            "Jumlah salinan harus 1 sampai 99."
+        );
+        assert_eq!(
+            render_label("Supra X", 100, 3, 58).unwrap_err(),
+            "Jumlah salinan harus 1 sampai 99."
+        );
+        assert_eq!(
+            render_label("Supra X", 1, 1, 58).unwrap_err(),
+            "Ukuran teks harus 2 sampai 4."
+        );
+        assert_eq!(
+            render_label("Supra X", 1, 5, 58).unwrap_err(),
+            "Ukuran teks harus 2 sampai 4."
+        );
     }
 }
