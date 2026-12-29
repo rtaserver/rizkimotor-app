@@ -64,7 +64,7 @@ const debts: any[] = [
 
 // Cermin dari `MODULES` di src-tauri/src/auth.rs. Hanya ada di sini karena
 // dev mock menggantikan seluruh backend; build asli memakai kiriman server.
-const MENU_KEYS = ["dashboard", "kasir", "produk", "kategori", "barcode", "shopping", "transaksi", "laporan", "pelanggan", "utang", "pengguna", "pengaturan"];
+const MENU_KEYS = ["dashboard", "kasir", "produk", "kategori", "barcode", "label", "shopping", "transaksi", "laporan", "pelanggan", "utang", "pengguna", "pengaturan"];
 const menuFor = (role: string) =>
   role === "owner" ? MENU_KEYS : role === "admin" ? MENU_KEYS.filter((key) => key !== "pengguna") : ["kasir", "transaksi"];
 
@@ -688,6 +688,15 @@ const invoke = async (cmd: string, args?: Record<string, any>): Promise<any> => 
     case "list_printers": return [{ name: "EPSON TM-T82", isDefault: true }, { name: "Microsoft Print to PDF", isDefault: false }];
     case "list_bluetooth_printers": return [{ name: "MTP-II (Bluetooth)", address: "00:11:22:33:44:55" }];
     case "test_print": return "Halaman tes berhasil dikirim ke printer.";
+    case "print_label": {
+      const text = String(a.text ?? "").trim();
+      if (!text) throw new Error("Teks label wajib diisi.");
+      const copies = Number(a.copies ?? 1);
+      if (!Number.isInteger(copies) || copies < 1 || copies > 99) {
+        throw new Error("Jumlah salinan harus 1 sampai 99.");
+      }
+      return `Label dikirim ke printer (${copies} salinan).`;
+    }
 
     default: throw new Error(`Mock belum menangani perintah: ${cmd}`);
   }

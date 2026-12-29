@@ -54,6 +54,14 @@ export const IconBarcode = (p: Props) => (
   </svg>
 );
 
+export const IconLabel = (p: Props) => (
+  <svg {...base(p)}>
+    <path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z" />
+    <circle cx="7.5" cy="7.5" r="1.2" />
+    <path d="M9 12.5h5" />
+  </svg>
+);
+
 export const IconReceipt = (p: Props) => (
   <svg {...base(p)}>
     <path d="M5 2.5h14v18l-2.3-1.6-2.4 1.6-2.3-1.6-2.4 1.6-2.3-1.6L5 20.5z" />
@@ -263,6 +271,7 @@ export const ICONS: Record<IconName, (p: Props) => ReactElement> = {
   package: IconPackage,
   tag: IconTag,
   barcode: IconBarcode,
+  label: IconLabel,
   shopping: IconPackagePlus,
   receipt: IconReceipt,
   users: IconUsers,

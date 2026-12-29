@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MODULES } from "./auth";
 import {
   LABEL_COPIES_MAX,
   LABEL_SIZES,
@@ -50,5 +51,12 @@ describe("tata letak label thermal", () => {
       `Jumlah salinan harus 1 sampai ${LABEL_COPIES_MAX}.`,
     );
     expect(labelInputError("Supra X", 1)).toBeNull();
+  });
+});
+
+describe("menu cetak label", () => {
+  it("terdaftar sebagai modul Cetak Label di grup Katalog", () => {
+    const menu = MODULES.find((item) => item.key === "label");
+    expect(menu).toEqual({ key: "label", label: "Cetak Label", icon: "label" });
   });
 });

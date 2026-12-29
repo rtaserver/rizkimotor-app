@@ -8,6 +8,7 @@ import KasirPage from "./KasirPage";
 import ProductsPage from "./ProductsPage";
 import CategoriesPage from "./CategoriesPage";
 import BarcodePage from "./BarcodePage";
+import LabelPage from "./LabelPage";
 import PurchasesPage from "./PurchasesPage";
 import TransactionsPage from "./TransactionsPage";
 import ReportsPage from "./ReportsPage";
@@ -33,6 +34,7 @@ const NAV_GROUP: Record<ModuleKey, string> = {
   produk: "Katalog",
   kategori: "Katalog",
   barcode: "Katalog",
+  label: "Katalog",
   shopping: "Pembelian",
   pengguna: "Sistem",
   pengaturan: "Sistem",
@@ -106,6 +108,8 @@ export default function Dashboard({ user, onLogout, onUserChange }: Props) {
         return <CategoriesPage />;
       case "barcode":
         return <BarcodePage />;
+      case "label":
+        return <LabelPage />;
       case "shopping":
         return <PurchasesPage />;
       case "transaksi":
