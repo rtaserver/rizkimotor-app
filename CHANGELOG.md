@@ -5,6 +5,12 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-29
+
+### Ditambahkan
+
+- **Cetak label teks bebas ke printer thermal.** Modul baru **Cetak Label** di grup Katalog (Owner dan Admin) mencetak label nama seperti "Supra X" langsung ke printer thermal yang diatur di Pengaturan (Windows, jaringan, atau Bluetooth). Teks dicetak rata tengah, tebal, dan besar (2x, 3x, atau 4x lebar dan tinggi huruf ESC/POS), dibungkus otomatis mengikuti lebar kertas (32 kolom untuk 58 mm, 48 kolom untuk 80 mm), dengan jumlah salinan 1–99 dan pratinjau kertas sesuai lebar kertas. Tidak terhubung ke daftar produk dan tidak mengubah database.
+
 ## [0.11.0] - 2026-12-28
 
 ### Ditambahkan
