@@ -101,6 +101,7 @@ pub fn run() {
         settings::list_printers,
         settings::list_bluetooth_printers,
         settings::test_print,
+        printer::print_label,
     ]);
 
     // State didaftarkan sebelum event loop berjalan. Di Android, webview dibuat

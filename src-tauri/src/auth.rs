@@ -51,6 +51,7 @@ pub(crate) const MODULES: &[(&str, &[Role])] = &[
     ("produk", MANAGERS),
     ("kategori", MANAGERS),
     ("barcode", MANAGERS),
+    ("label", MANAGERS),
     ("shopping", MANAGERS),
     ("transaksi", ALL),
     ("laporan", MANAGERS),
@@ -893,7 +894,7 @@ mod tests {
         for (key, _) in MODULES {
             assert!(seen.insert(*key), "modul {key} muncul dua kali");
         }
-        assert_eq!(MODULES.len(), 12);
+        assert_eq!(MODULES.len(), 13);
     }
 
     #[test]
@@ -907,6 +908,7 @@ mod tests {
                 "produk",
                 "kategori",
                 "barcode",
+                "label",
                 "shopping",
                 "transaksi",
                 "laporan",
@@ -918,6 +920,13 @@ mod tests {
         let owner = modules_for(Role::Owner);
         assert_eq!(owner.len(), MODULES.len());
         assert!(owner.contains(&"pengguna".to_string()));
+    }
+
+    #[test]
+    fn label_module_is_for_managers_only() {
+        assert!(modules_for(Role::Owner).contains(&"label".to_string()));
+        assert!(modules_for(Role::Admin).contains(&"label".to_string()));
+        assert!(!modules_for(Role::Pegawai).contains(&"label".to_string()));
     }
 
     #[test]

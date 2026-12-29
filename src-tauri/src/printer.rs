@@ -1,5 +1,6 @@
+use crate::auth::{AppState, MANAGERS, require_role};
 use crate::settings::Settings;
-use tauri::AppHandle;
+use tauri::{AppHandle, State};
 
 const ESC: u8 = 0x1b;
 const GS: u8 = 0x1d;
@@ -9,6 +10,8 @@ pub const LABEL_SIZE_MIN: u8 = 2;
 pub const LABEL_SIZE_MAX: u8 = 4;
 /// Batas jumlah salinan per perintah cetak label.
 pub const LABEL_COPIES_MAX: u32 = 99;
+pub const STRUK: &str = "Struk";
+pub const LABEL: &str = "Label";
 
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -381,16 +384,22 @@ pub fn list_printers() -> Result<Vec<PrinterInfo>, String> {
     }
 }
 
-/// Mengirim data mentah ke printer sesuai pengaturan.
-pub async fn print(app: &AppHandle, settings: &Settings, bytes: &[u8]) -> Result<String, String> {
+/// Mengirim data mentah ke printer sesuai pengaturan. `kind` dipakai untuk
+/// pesan hasil dan nama pekerjaan cetak: `STRUK` atau `LABEL`.
+pub async fn print_document(
+    app: &AppHandle,
+    settings: &Settings,
+    bytes: &[u8],
+    kind: &str,
+) -> Result<String, String> {
     if bytes.is_empty() {
-        return Err("Data struk kosong.".into());
+        return Err(format!("Data {} kosong.", kind.to_lowercase()));
     }
     match settings.printer_mode.as_str() {
         "bluetooth" => {
             crate::bluetooth::print(app, &settings.printer_bluetooth_address, bytes).await?;
             Ok(format!(
-                "Struk dikirim ke printer Bluetooth {}.",
+                "{kind} dikirim ke printer Bluetooth {}.",
                 settings.printer_bluetooth_name
             ))
         }
@@ -402,17 +411,21 @@ pub async fn print(app: &AppHandle, settings: &Settings, bytes: &[u8]) -> Result
             );
             blocking(move || print_network(&ip, port, &data)).await?;
             Ok(format!(
-                "Struk dikirim ke printer jaringan {}:{}.",
+                "{kind} dikirim ke printer jaringan {}:{}.",
                 settings.printer_ip, settings.printer_port
             ))
         }
         _ => {
             #[cfg(windows)]
             {
-                let (name, data) = (settings.printer_name.clone(), bytes.to_vec());
-                blocking(move || windows_print_raw(&name, &data)).await?;
+                let (name, data, title) = (
+                    settings.printer_name.clone(),
+                    bytes.to_vec(),
+                    format!("{kind} Rizki Motor"),
+                );
+                blocking(move || windows_print_raw(&name, &data, &title)).await?;
                 Ok(format!(
-                    "Struk dikirim ke printer {}.",
+                    "{kind} dikirim ke printer {}.",
                     settings.printer_name
                 ))
             }
@@ -425,6 +438,30 @@ pub async fn print(app: &AppHandle, settings: &Settings, bytes: &[u8]) -> Result
             }
         }
     }
+}
+
+/// Mengirim data struk ke printer.
+pub async fn print(app: &AppHandle, settings: &Settings, bytes: &[u8]) -> Result<String, String> {
+    print_document(app, settings, bytes, STRUK).await
+}
+
+/// Mencetak label teks bebas ke printer thermal sesuai pengaturan.
+#[tauri::command]
+pub async fn print_label(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    text: String,
+    copies: u32,
+    size: u8,
+) -> Result<String, String> {
+    require_role(&state, MANAGERS)?;
+    // Database dikunci hanya saat membaca pengaturan, agar tidak tertahan saat mencetak.
+    let settings = {
+        let conn = state.db.lock().map_err(|_| "Database tidak tersedia.")?;
+        crate::settings::load(&conn)
+    };
+    let bytes = render_label(&text, copies, size, settings.paper_width)?;
+    print_document(&app, &settings, &bytes, LABEL).await
 }
 
 /// Menjalankan I/O printer (jaringan atau spooler) di thread khusus agar tidak menahan runtime async.
@@ -569,7 +606,7 @@ fn windows_default_printer() -> Option<String> {
 }
 
 #[cfg(windows)]
-fn windows_print_raw(printer_name: &str, bytes: &[u8]) -> Result<(), String> {
+fn windows_print_raw(printer_name: &str, bytes: &[u8], doc_title: &str) -> Result<(), String> {
     use windows::Win32::Graphics::Printing::{
         ClosePrinter, DOC_INFO_1W, EndDocPrinter, EndPagePrinter, OpenPrinterW, PRINTER_HANDLE,
         StartDocPrinterW, StartPagePrinter, WritePrinter,
@@ -593,10 +630,7 @@ fn windows_print_raw(printer_name: &str, bytes: &[u8]) -> Result<(), String> {
     })?;
 
     let result = (|| -> Result<(), String> {
-        let mut doc_name: Vec<u16> = "Struk Rizki Motor"
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
+        let mut doc_name: Vec<u16> = doc_title.encode_utf16().chain(std::iter::once(0)).collect();
         let mut datatype: Vec<u16> = "RAW".encode_utf16().chain(std::iter::once(0)).collect();
         let doc = DOC_INFO_1W {
             pDocName: PWSTR::from_raw(doc_name.as_mut_ptr()),
@@ -819,10 +853,7 @@ mod tests {
     }
 
     fn count_cuts(bytes: &[u8]) -> usize {
-        bytes
-            .windows(4)
-            .filter(|w| *w == [GS, b'V', 66, 0])
-            .count()
+        bytes.windows(4).filter(|w| *w == [GS, b'V', 66, 0]).count()
     }
 
     #[test]
@@ -868,10 +899,7 @@ mod tests {
 
     #[test]
     fn label_splits_words_longer_than_a_line() {
-        assert_eq!(
-            label_lines("SUPRAX123456", 4),
-            vec!["SUPR", "AX12", "3456"]
-        );
+        assert_eq!(label_lines("SUPRAX123456", 4), vec!["SUPR", "AX12", "3456"]);
         let bytes = render_label("SUPRAX123456", 1, 4, 58).unwrap();
         assert_eq!(printable_lines(&bytes), vec!["SUPRAX12", "3456"]);
     }
