@@ -197,7 +197,7 @@ fn row_to_product(row: &Row) -> rusqlite::Result<Product> {
 
 fn map_db_error(err: rusqlite::Error, duplicate_msg: &str) -> String {
     if let rusqlite::Error::SqliteFailure(e, _) = &err
-        && e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE
+        && e.extended_code.get() == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE
     {
         return duplicate_msg.into();
     }
