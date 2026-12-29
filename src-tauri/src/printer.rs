@@ -296,8 +296,9 @@ fn label_lines(text: &str, columns: usize) -> Vec<String> {
 }
 
 /// Menyusun label teks ESC/POS. Huruf dicetak rata tengah, tebal, dan
-/// diperbesar lebar & tinggi sesuai `size` (2–4 kali). Setiap salinan
-/// diakhiri jarak dan perintah potong kertas.
+/// diperbesar lebar & tinggi sesuai `size` (2–4 kali). Teks diberi jarak
+/// kosong yang sama di atas dan di bawahnya agar berada di tengah label
+/// saat kertas dipotong. Setiap salinan diakhiri perintah potong kertas.
 pub fn render_label(
     text: &str,
     copies: u32,
@@ -321,9 +322,16 @@ pub fn render_label(
     let mut out: Vec<u8> = Vec::new();
     for _ in 0..copies {
         out.extend_from_slice(&[ESC, b'@']);
+        // Jarak kosong di atas teks sama dengan jarak di bawahnya supaya
+        // tulisan berada di tengah label saat kertas dipotong.
+        push_line(&mut out, "");
+        push_line(&mut out, "");
         out.extend_from_slice(&[ESC, b'a', 1]);
         out.extend_from_slice(&[ESC, b'E', 1]);
         out.extend_from_slice(&[GS, b'!', scale]);
+        // Kirim ulang perintah rata tengah setelah memperbesar huruf, agar
+        // printer yang mereset perataan saat ukuran berubah tetap menengahkan.
+        out.extend_from_slice(&[ESC, b'a', 1]);
         for line in &lines {
             push_line(&mut out, line);
         }
@@ -864,6 +872,41 @@ mod tests {
         assert!(bytes.windows(3).any(|w| w == [ESC, b'E', 1]));
         assert!(bytes.windows(3).any(|w| w == [GS, b'!', 0x33]));
         assert_eq!(printable_lines(&bytes), vec!["Supra X"]);
+    }
+
+    #[test]
+    fn label_centers_text_with_equal_blank_space() {
+        let bytes = render_label("Supra X", 1, 4, 58).unwrap();
+        let text_start = bytes
+            .windows(7)
+            .position(|w| w == b"Supra X")
+            .expect("teks label tidak ditemukan");
+        let cut = bytes
+            .windows(4)
+            .position(|w| w == [GS, b'V', 66, 0])
+            .expect("perintah potong tidak ditemukan");
+        let blank_before = bytes[..text_start].iter().filter(|b| **b == b'\n').count();
+        // Satu baris baru milik baris teks itu sendiri, sisanya baris kosong.
+        let blank_after = bytes[text_start..cut]
+            .iter()
+            .filter(|b| **b == b'\n')
+            .count()
+            - 1;
+        assert_eq!(blank_before, 2);
+        assert_eq!(blank_after, blank_before);
+    }
+
+    #[test]
+    fn label_reasserts_center_after_size_change() {
+        let bytes = render_label("Supra X", 1, 4, 58).unwrap();
+        let size_pos = bytes
+            .windows(3)
+            .position(|w| w == [GS, b'!', 0x33])
+            .expect("perintah ukuran tidak ditemukan");
+        assert!(
+            bytes[size_pos..].windows(3).any(|w| w == [ESC, b'a', 1]),
+            "rata tengah harus dikirim setelah ukuran huruf diatur"
+        );
     }
 
     #[test]
