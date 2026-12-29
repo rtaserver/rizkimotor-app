@@ -5,6 +5,12 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-29
+
+### Diperbaiki
+
+- **Label tercetak di tengah kertas.** Teks label kini diberi jarak kosong yang sama di atas dan di bawahnya sehingga berada di tengah label saat kertas dipotong, dan perintah rata tengah dikirim ulang setelah ukuran huruf diatur agar printer yang mereset perataan tetap menengahkan teks. Pratinjau label juga menampilkan teks di tengah kertas secara vertikal dan horizontal.
+
 ## [0.12.0] - 2026-12-29
 
 ### Ditambahkan
