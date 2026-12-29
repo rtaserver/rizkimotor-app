@@ -27,7 +27,7 @@ Izin tidak ditebak oleh tampilan. Server mengirim daftar modul yang boleh dibuka
 | Dashboard | ✓ | ✓ | — |
 | POS / Kasir | ✓ | ✓ | ✓ |
 | Transaksi | ✓ | ✓ | ✓ |
-| Produk, Kategori, Cetak Barcode | ✓ | ✓ | — |
+| Produk, Kategori, Cetak Barcode, Cetak Label | ✓ | ✓ | — |
 | Daftar Belanja | ✓ | ✓ | — |
 | Laporan | ✓ | ✓ | — |
 | Pelanggan | ✓ | ✓ | — |
@@ -168,6 +168,8 @@ Struk memuat identitas toko, logo bila diaktifkan, rincian barang, total, dan fo
 Selain dicetak, struk dan struk utang bisa **disimpan sebagai gambar PNG** lewat tombol **Simpan PNG**. Isi struk dan gambar disusun dari sumber yang sama (`src/receiptBlocks.ts`), lalu digambar ke kanvas pada `src/receiptPng.ts` dengan lebar kertas 58 mm dan skala 2x. Gambar disimpan lewat dialog bawaan sistem; izin `dialog:allow-save` dan `fs:allow-write-file` dibatasi ke folder Downloads, Documents, Pictures, dan Desktop.
 
 **Bekerja.** Pilih mode printer di Pengaturan, isi nama printer, alamat IP, atau alamat Bluetooth sesuai mode, lalu cetak satu struk uji lewat transaksi pertama.
+
+Halaman **Cetak Label** (grup Katalog) mencetak label teks bebas seperti nama barang atau model motor ("Supra X") langsung ke printer thermal yang sama. Teks dicetak rata tengah, tebal, dengan ukuran 2x, 3x, atau 4x lebar dan tinggi huruf ESC/POS; teks dibungkus otomatis mengikuti lebar kertas (32 kolom untuk 58 mm, 48 kolom untuk 80 mm). Jumlah salinan bawaan 1 dan dapat diubah sampai 99. Halaman ini tidak terhubung ke daftar produk.
 
 Label barcode memakai Code128. Cetak harga pada label dapat menampilkan harga rupiah, kode harga, atau keduanya; kode harga memetakan digit 0–9 ke huruf A–J dan menyingkat deretan nol.
 

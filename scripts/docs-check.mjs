@@ -86,7 +86,7 @@ const ROWS = {
   Dashboard: ["dashboard"],
   "POS / Kasir": ["kasir"],
   Transaksi: ["transaksi"],
-  "Produk, Kategori, Cetak Barcode": ["produk", "kategori", "barcode"],
+  "Produk, Kategori, Cetak Barcode, Cetak Label": ["produk", "kategori", "barcode", "label"],
   "Daftar Belanja": ["shopping"],
   Laporan: ["laporan"],
   Pelanggan: ["pelanggan"],
